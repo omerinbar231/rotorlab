@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#183440"><title>Rotorlab · Sizing workbook</title>
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="visuals.css"><script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header class="bar"><div class="brand"><span class="rotor" aria-hidden="true">✥</span> Rotorlab</div><span class="divider"></span><span>Engineering workbook</span><span id="saved">Local worksheet</span></header>
+<main><p id="startup-note">Download this file and open it in a browser with JavaScript enabled to load the worksheets. Attachment previews may show only the headings.</p>
+  <div class="title"><div><p class="kicker">Multirotor design</p><h1>Sizing workbook</h1></div><a class="guide-link" href="hover-theory.html">Illustrated theory guide ↗</a></div>
+  <section class="summary" id="summary" aria-label="Aircraft estimates"></section>
+  <nav id="menu" aria-label="Parameter worksheets"></nav>
+  <label class="phone-menu">Worksheet <select id="sheet-picker" aria-label="Choose worksheet"></select></label>
+  <div class="workspace">
+    <section class="sheet" aria-labelledby="sheet-title">
+      <div class="sheet-head"><h2 id="sheet-title"></h2><p class="phone-hint">Tap a parameter name for its chart or equation.</p></div>
+      <div id="sheet-figure"></div>
+      <table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Unit</th></tr></thead><tbody id="rows"></tbody></table>
+      <div id="message" role="status"></div>
+    </section>
+    <aside id="inspector" aria-label="Parameter relationships"></aside>
+  </div>
+  <dialog id="parameter-dialog" aria-labelledby="parameter-name">
+    <div class="dialog-bar"><span>Parameter details</span><button type="button" id="close-details">Done</button></div>
+    <div id="dialog-content"></div>
+  </dialog>
+  <details id="methods"><summary>Model notes &amp; sources</summary><div>
+    <p>This example describes steady, level hover in still air with equal, nonoverlapping rotors. The required thrust ratio defines a second static operating point for electrical checks. All starting values are example assumptions except the cited propeller coefficients.</p>
+    <p>Use matched static thrust and power coefficients for your propeller and speed range. Motor parameters use a consistent equivalent DC convention. The model assumes nominal pack voltage and constant ESC efficiency. Forward flight, thermal limits, propeller strength, interference and battery sag need separate models or measurements.</p>
+    <ul id="refs"></ul>
+  </div></details>
+</main>
+</body></html>
