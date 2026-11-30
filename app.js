@@ -35,7 +35,34 @@ compact.addEventListener('change',()=>{if(!compact.matches && dialog.open)dialog
 function summary(){
   $('summary').innerHTML=['total','thrust','power','time'].map(id=>'<button type="button" data-cell="'+id+'"><span>'+cells[id].label+'</span><strong>'+number(values[id],2)+' <small>'+cells[id].unit+'</small></strong></button>').join('');
 }
+const batteryModels=[
+  {capacity:2600,pack:267,cRate:100,series:4,cellV:3.7},
+  {capacity:3000,pack:290,cRate:100,series:4,cellV:3.7},
+  {capacity:3700,pack:372,cRate:45,series:4,cellV:3.7},
+  {capacity:5200,pack:437,cRate:35,series:4,cellV:3.7}
+];
+const packPicker=$('pack-picker');
+packPicker.add(new Option('Custom specifications',''));
+packPicker.options[0].disabled=true;
+for(const [i,p] of batteryModels.entries()){
+  packPicker.add(new Option('Tattu '+p.capacity+' mAh · '+p.series+'S · '+p.cRate+'C',String(i)));
+}
+function persistWorksheet(){
+  try{localStorage.setItem(storageKey,JSON.stringify(inputs));$('saved').textContent='Saved locally';}
+  catch{$('saved').textContent='Session only';}
+}
+function syncPack(){
+  const index=batteryModels.findIndex(p=>Object.entries(p).every(([id,value])=>inputs[id]===value));
+  packPicker.value=index<0?'':String(index);
+}
+packPicker.onchange=()=>{
+  Object.assign(inputs,batteryModels[packPicker.value]);
+  values=calculate(inputs);
+  renderSheet();summary();accents();inspect();compareBuilds();persistWorksheet();
+};
 function renderSheet(){
+  $('pack-library').hidden=group!=='battery';
+  syncPack();
   picker.value=group;
   $('sheet-title').textContent=sections[group][0];
   $('message').textContent='';
@@ -121,10 +148,9 @@ $('rows').addEventListener('input',e=>{
     return;
   }
   e.target.removeAttribute('aria-invalid');$('message').textContent='';
-  inputs[id]=v;values=calculate(inputs);selected=id;
+  inputs[id]=v;values=calculate(inputs);selected=id;syncPack();
   summary();accents();inspect();
-  try{localStorage.setItem(storageKey,JSON.stringify(inputs));$('saved').textContent='Saved locally';}
-  catch{$('saved').textContent='Session only';}
+  persistWorksheet();
 });
 $('rows').addEventListener('focusout',e=>{
   const id=e.target.dataset.input;
@@ -208,10 +234,11 @@ $('load-build').onclick=()=>{
   if(!library.has(key))return;
   if(Object.keys(defaults).some(id=>inputs[id]!==library.get(key)[id]) && !confirm('Replace current worksheet values with this saved build?'))return;
   inputs={...library.get(key)};values=calculate(inputs);
-  try{localStorage.setItem(storageKey,JSON.stringify(inputs));$('saved').textContent='Saved locally';}catch{$('saved').textContent='Session only';}
+  persistWorksheet();
   renderSheet();summary();accents();inspect();compareBuilds();
   $('build-status').textContent='Loaded '+key.slice(buildPrefix.length)+'.';
 };
 $('rows').addEventListener('input',compareBuilds);
 window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith(buildPrefix))refreshBuilds();});
 refreshBuilds();
+
