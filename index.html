@@ -10,6 +10,13 @@
 <main><p id="startup-note">Download this file and open it in a browser with JavaScript enabled to load the worksheets. Attachment previews may show only the headings.</p>
   <div class="title"><div><p class="kicker">Multirotor design</p><h1>Sizing workbook</h1></div><a class="guide-link" href="hover-theory.html">Illustrated theory guide ↗</a></div>
   <section class="summary" id="summary" aria-label="Aircraft estimates"></section>
+  <details id="builds"><summary>Saved builds &amp; comparison</summary>
+    <p>Save a snapshot in this browser. Later edits affect your working copy.</p>
+    <form id="save-build"><label>Build name <input id="build-name" maxlength="60" required></label><button>Save snapshot</button></form>
+    <p id="build-status" role="status"></p>
+    <div id="comparison" hidden><div class="build-controls"><label>Baseline <select id="baseline"></select></label><label>Compare with <select id="candidate"></select></label><button id="load-build">Load baseline into worksheet</button></div>
+    <div id="comparison-results"></div></div>
+  </details>
   <nav id="menu" aria-label="Parameter worksheets"></nav>
   <label class="phone-menu">Worksheet <select id="sheet-picker" aria-label="Choose worksheet"></select></label>
   <div class="workspace">
@@ -32,3 +39,4 @@
   </div></details>
 </main>
 </body></html>
+

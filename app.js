@@ -137,3 +137,81 @@ renderSheet();summary();accents();inspect();
 
 
 document.getElementById('startup-note').remove();
+const buildPrefix='rotorlab.build.v1.';
+let library=new Map();
+function refreshBuilds(){
+  library=new Map();
+  try{
+    for(const key of Object.keys(localStorage).filter(k=>k.startsWith(buildPrefix)).sort()){
+      let snapshot;
+      try{snapshot=JSON.parse(localStorage.getItem(key));}catch{continue;}
+      if(snapshot && Object.keys(defaults).every(id=>valid(cells[id],snapshot[id])))library.set(key,snapshot);
+    }
+  }catch{}
+  for(const id of ['baseline','candidate']){
+    const select=$(id), previous=select.value;
+    select.replaceChildren();
+    if(id==='candidate')select.add(new Option('Current worksheet',''));
+    for(const key of library.keys())select.add(new Option(key.slice(buildPrefix.length),key));
+    if(library.has(previous))select.value=previous;
+  }
+  $('comparison').hidden=!library.size;
+  compareBuilds();
+}
+function compareBuilds(){
+  const base=library.get($('baseline').value);
+  if(!base)return;
+  const other=library.get($('candidate').value)||inputs;
+  const a=calculate(base),b=calculate(other);
+  const root=$('comparison-results');
+  root.replaceChildren();
+  function table(title,keys){
+    const t=document.createElement('table');
+    t.createCaption().textContent=title;
+    const head=t.createTHead().insertRow();
+    for(const label of ['Parameter','Baseline','Comparison','Change']){
+      head.appendChild(document.createElement('th')).textContent=label;
+    }
+    const body=t.createTBody();
+    for(const id of keys){
+      const row=body.insertRow();
+      row.appendChild(document.createElement('th')).textContent=cells[id].label+' '+cells[id].unit;
+      const delta=b[id]-a[id];
+      for(const value of [number(a[id]),number(b[id]),(delta>0?'+':'')+number(delta)])row.insertCell().textContent=value;
+    }
+    root.append(t);
+  }
+  table('Hover estimates',['total','thrust','power','time']);
+  const different=Object.keys(defaults).filter(id=>a[id]!==b[id]);
+  if(different.length)table('Inputs that differ',different);
+  else root.append('Both builds use identical inputs.');
+  table('Requirement margins',checks);
+}
+$('save-build').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('build-name').value.trim();
+  if(!name){$('build-status').textContent='Enter a build name.';return;}
+  const key=buildPrefix+name;
+  try{
+    if(localStorage.getItem(key)!==null){$('build-status').textContent='That name is already saved. Choose another name.';return;}
+    localStorage.setItem(key,JSON.stringify(inputs));
+  }catch{$('build-status').textContent='This browser could not save the build.';return;}
+  refreshBuilds();
+  if(library.size>1)$('candidate').value=key;
+  compareBuilds();
+  $('build-name').value='';
+  $('build-status').textContent='Saved '+name+'.';
+};
+$('baseline').onchange=$('candidate').onchange=compareBuilds;
+$('load-build').onclick=()=>{
+  const key=$('baseline').value;
+  if(!library.has(key))return;
+  if(Object.keys(defaults).some(id=>inputs[id]!==library.get(key)[id]) && !confirm('Replace current worksheet values with this saved build?'))return;
+  inputs={...library.get(key)};values=calculate(inputs);
+  try{localStorage.setItem(storageKey,JSON.stringify(inputs));$('saved').textContent='Saved locally';}catch{$('saved').textContent='Session only';}
+  renderSheet();summary();accents();inspect();compareBuilds();
+  $('build-status').textContent='Loaded '+key.slice(buildPrefix.length)+'.';
+};
+$('rows').addEventListener('input',compareBuilds);
+window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith(buildPrefix))refreshBuilds();});
+refreshBuilds();
