@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#183440"><title>Rotorlab · Design workbook</title>
   <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="visuals.css"><link rel="stylesheet" href="library.css">
-  <script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="catalog-power.js"></script><script defer src="catalog-airframe.js"></script><script defer src="catalog-accessories.js"></script><script defer src="app.js"></script><script defer src="library.js"></script>
+  <script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="catalog-power.js"></script><script defer src="catalog-airframe.js"></script><script defer src="catalog-accessories.js"></script><script defer src="compatibility.js"></script><script defer src="app.js"></script><script defer src="library.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -41,7 +41,7 @@
     <div id="comparison-empty"><h2>Save your first build</h2><p>Use it as a baseline to compare changes in your worksheet.</p><button id="first-save">Save build</button></div>
     <div id="comparison" hidden>
       <div class="build-controls"><label>Baseline <select id="baseline"></select></label><label>Compare with <select id="candidate"></select></label><button type="button" id="load-build">Load baseline</button></div>
-      <label class="comparison-mode">Compare <select id="comparison-kind"><option value="outcomes">Hover estimates</option><option value="inputs">Changed inputs</option><option value="checks">Requirement margins</option><option value="parts">Selected components</option></select></label>
+      <label class="comparison-mode">Compare <select id="comparison-kind"><option value="outcomes">Hover estimates</option><option value="inputs">Changed inputs</option><option value="checks">Requirement margins</option><option value="parts">Selected components</option><option value="fit">Compatibility</option></select></label>
       <div id="comparison-results"></div>
       <div id="comparison-pager" class="pager" hidden><span aria-live="polite"></span><button aria-label="Previous comparison rows">‹</button><button aria-label="Next comparison rows">›</button></div>
     </div>

@@ -64,3 +64,29 @@
   .catalog-pages{order:-1;border-top:0;border-bottom:1px solid var(--line)}
   #catalog-prev,#catalog-next,.part-pager{display:none}
 }
+.fit-badge,.fit-mark{font:600 12px/1.45 system-ui;color:#3e5361;background:#ecf0f2;border-radius:5px}
+#catalog-list .fit-badge{grid-column:2;grid-row:1/3;align-self:center;padding:4px 7px;margin-left:6px;max-width:112px}
+.fit-badge.conflict,.fit-mark.conflict{color:#882c2c;background:#ffe4df}
+.fit-badge.condition,.fit-mark.condition,.fit-badge.warning,.fit-mark.warning{color:#745013;background:#fcf0d1}
+.fit-badge.pass,.fit-mark.pass{color:#155c50;background:#d8f0e6}
+.fit-mark.estimate{color:#225977;background:#e3eff8}
+.fit-info{display:flex;gap:10px;align-items:center;width:100%;color:#174e56;background:#edf5f3;border:1px solid #c4d8d4;padding:7px 10px;border-radius:6px;margin:4px 0;font-size:13px}
+.fit-info b{margin-left:auto;font-size:17px}
+#hide-conflicts{font:600 12px system-ui;margin-right:6px;border:1px solid var(--line);border-radius:5px;padding:3px 8px}
+#hide-conflicts[aria-pressed=true]{background:#d9ece8}
+#fit-dialog{width:min(490px,96vw);max-height:85dvh;border:1px solid var(--line);border-radius:12px;padding:0;color:var(--ink)}
+#fit-dialog::backdrop{background:#18344075}
+#fit-dialog>header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:12px 16px;border-bottom:1px solid var(--line);z-index:1}
+#fit-dialog header small{color:var(--muted)}
+#fit-dialog header button,#fit-dialog form button{min-height:40px;background:#e6f1ef;border-radius:5px;padding:5px 12px}
+#fit-body{padding:8px 14px}
+#fit-body details{margin:0;padding:0;border:0;border-bottom:1px solid var(--soft)}
+#fit-body summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+#fit-body summary small{margin-left:auto;color:var(--muted)}
+.fit-mark{width:24px;line-height:24px;text-align:center}
+#fit-body details p,#fit-body details a{font-size:13px;margin:0 0 6px}
+#fit-body details a{display:inline-block;margin-right:8px}
+.fit-wiring{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px;background:#eef4f4;border-radius:6px;margin:0 0 8px}
+.fit-wiring h3{grid-column:1/-1;margin:0}.fit-wiring label{font-size:12px}.fit-wiring input,.fit-wiring select{display:block;width:100%;font:inherit;font-size:16px;min-height:36px;border:1px solid var(--line);border-radius:4px;background:white;text-align:left}
+.fit-wiring button{align-self:end}
+.fit-info{gap:5px;flex-wrap:wrap}.fit-info strong{margin-right:3px}.fit-info .fit-badge{padding:2px 5px;white-space:nowrap}

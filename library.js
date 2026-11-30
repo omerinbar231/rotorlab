@@ -12,7 +12,7 @@ libraryPanel.innerHTML = `
     <div class="catalog-browser">
       <div id="catalog-list" aria-label="Components"></div>
       <div class="catalog-pages">
-        <span id="catalog-count" role="status"></span><button id="catalog-installed" aria-pressed="false">In build</button>
+        <button id="hide-conflicts" aria-pressed="false" title="Hide documented conflicts">Hide conflicts</button><span id="catalog-count" role="status"></span><button id="catalog-installed" aria-pressed="false">In build</button>
         <button id="catalog-prev" aria-label="Previous components">‹</button>
         <button id="catalog-next" aria-label="Next components">›</button>
       </div>
@@ -22,8 +22,10 @@ libraryPanel.innerHTML = `
   <dialog class="catalog-dialog" id="catalog-dialog" aria-labelledby="catalog-dialog-title">
     <header><strong id="catalog-dialog-title">Component details</strong><button id="catalog-close">Done</button></header>
     <div class="catalog-detail" id="catalog-narrow"></div>
-  </dialog>`;
+  </dialog>
+  <dialog id="fit-dialog" aria-labelledby="fit-name"><header><div><small>Compatibility</small><h2 id="fit-name"></h2></div><button id="fit-close">Done</button></header><div id="fit-body"></div></dialog>`;
 
+document.body.append($('fit-dialog'));
 const categoryFilter = $('catalog-category');
 const vendorFilter = $('catalog-vendor');
 const componentSearch = $('catalog-search');
@@ -57,7 +59,9 @@ function el(tag,text){
   return node;
 }
 function drawCatalog(){
-  const matches=catalogMatches();
+  const results=new Map(catalogMatches().map(p=>[p,partFit(inputs,p)]));
+  const hide=$('hide-conflicts').getAttribute('aria-pressed')==='true';
+  const matches=[...results.keys()].filter(p=>!hide || !results.get(p).some(r=>r.state==='conflict'));
   const lastPage=Math.max(0,Math.ceil(matches.length/catalogPageSize)-1);
   catalogPage=Math.min(catalogPage,lastPage);
   const start=compact.matches?0:catalogPage*catalogPageSize;
@@ -69,7 +73,10 @@ function drawCatalog(){
     const button=el('button');
     const meta=el('small',part.category+' · '+part.vendor);
     const picked=installedName(part.category)===part.name;
-    button.append(meta,el('strong',part.name),el('span',picked?'In build':'›'));
+    if(picked)meta.append(' · In build');
+    const rows=results.get(part),primary=mainFit(rows),badge=fitBadge(primary);
+    if(primary.state==='pass' && rows.some(r=>r.state==='unknown')){badge.append(' · ?');badge.title+=' Other checks need data.';}
+    button.append(meta,el('strong',part.name),badge);
     button.setAttribute('aria-pressed',String(highlightedPart===part));
     button.onclick=()=>{
       highlightedPart=part;
@@ -95,6 +102,22 @@ function drawPartDetails(){
   const heading=el('header');
   heading.className='part-heading';
   heading.append(el('small',part.vendor+' / '+part.category),el('h2',part.name));
+  const checkButton=el('button');
+  checkButton.type='button';checkButton.className='fit-info';
+  const fit=partFit(inputs,part);
+  checkButton.append(el('strong','Compatibility'));
+  for(const [state,[icon,label]] of Object.entries(fitStates)){
+    const count=fit.filter(r=>r.state===state).length;
+    if(!count)continue;
+    const chip=el('span',icon+' '+count);
+    chip.className='fit-badge '+state;chip.title=count+' · '+label;
+    checkButton.append(chip);
+  }
+  checkButton.append(el('b','ⓘ'));
+  checkButton.title='View compatibility checks and connections';
+  checkButton.setAttribute('aria-label','View compatibility checks and connections');
+  checkButton.onclick=()=>openFitDetails(part);
+  heading.append(checkButton);
   const content=el('div');
   content.className='part-content';
   const specs=el('div');
@@ -132,7 +155,7 @@ function drawPartDetails(){
   }
   if(part.category==='Motor')content.append(el('p','Motor fields omitted above use your worksheet assumptions.'));
   if(part.category==='Propeller' && !('ct' in part.inputs && 'cp' in part.inputs))content.append(el('p','Thrust and power still use your worksheet coefficients. Enter a matched pair for this propeller and speed.'));
-  if(part.category==='ESC')content.append(el('p','The electrical checks cover the motor and pack. Check the ESC voltage and current ratings separately.'));
+
   let budget, budgetInput, remainder, massSum;
   if(Number.isFinite(part.massGrams) && !fields.length){
     budget=massBucket(part);
@@ -233,6 +256,10 @@ function massBucket(part){
   if(['Frame','Mount','Landing gear'].includes(part.category))return 'frame';
   return part.category==='Payload'?'load':'systems';
 }
+$('fit-close').onclick=()=>$('fit-dialog').close();
+$('hide-conflicts').onclick=e=>{
+  const b=e.currentTarget;b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));resetCatalog();
+};
 $('catalog-close').onclick=()=>catalogDialog.close();
 $('catalog-prev').onclick=()=>{catalogPage--;drawCatalog();};
 $('catalog-next').onclick=()=>{catalogPage++;drawCatalog();};
@@ -263,3 +290,115 @@ new ResizeObserver(entries=>{
 window.componentLibrary={refresh:drawCatalog};
 updateVendorFilter();
 drawCatalog();
+function fitBadge(row){
+  const [icon,label]=fitStates[row.state];
+  const badge=el('b',icon+' '+(row.state==='unknown'?'Needs data':row.label));
+  badge.className='fit-badge '+row.state;
+  badge.title=label+' · '+row.detail;
+  badge.setAttribute('aria-label',badge.title);
+  return badge;
+}
+
+function openFitDetails(part,build=inputs,readOnly=false){
+  const dialog=$('fit-dialog'), body=$('fit-body');
+  $('fit-name').textContent=part.name;
+  body.replaceChildren();
+  const rows=partFit(build,part);
+  const severity=['conflict','warning','condition','pass','estimate','unknown'];
+  rows.sort((a,b)=>severity.indexOf(a.state)-severity.indexOf(b.state));
+  for(const row of rows){
+    const info=el('details');
+    const summary=el('summary');
+    const [symbol,label]=fitStates[row.state];
+    const mark=el('b',symbol);mark.className='fit-mark '+row.state;
+    summary.append(mark,el('strong',row.label),el('small',label));
+    summary.title=row.detail;
+    info.append(summary,el('p',row.detail));
+    for(const src of [...new Set(row.sources)]){
+      const link=el('a',src.name+' ↗');link.href=src.url;link.target='_blank';link.rel='noopener';
+      info.append(link);
+    }
+    body.append(info);
+  }
+  const installed=installedName(part.category)===part.name;
+  if(!readOnly && installed && powerConsumers.includes(part.category)){
+    const parts=buildParts(inputs);
+    const conf=inputs._wiring?.[part.name]||{};
+    const form=el('form');form.className='fit-wiring';
+    form.append(el('h3','Connections'));
+    function choice(caption,choices,value){
+      const label=el('label',caption), select=el('select');
+      select.setAttribute('aria-label',caption);select.add(new Option('Unassigned',''));
+      for(const name of new Set([...choices,...(value?[value]:[])]))select.add(new Option(name,name));
+      select.value=value||'';label.append(select);form.append(label);return select;
+    }
+    const rail=choice('Power from',['Battery',...availableRails(parts).map(r=>r.key)],conf.rail);
+    const port=fact(part).serial?choice('Serial port',fact(parts['Flight controller']).ports||[],conf.port):null;
+    const label=el('label','Peak rail load (A)'),amps=el('input');
+    amps.type='number';amps.min='0';amps.step='any';amps.placeholder='Unknown';amps.value=conf.amps??'';
+    label.append(amps);form.append(label);
+    const save=el('button','Save connections');form.append(save);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      inputs._wiring={...inputs._wiring,[part.name]:{rail:rail.value,port:port?.value||'',amps:amps.value===''?null:amps.valueAsNumber}};
+      persistWorksheet();compareBuilds();drawCatalog();openFitDetails(part);announce('Connections saved');
+    };
+    const setup=el('details');setup.append(el('summary','Power & ports'),form);body.append(setup);
+  }
+  const editor=readOnly?null:measurementEditor(part);if(editor)body.append(editor);
+  if(!dialog.open)dialog.showModal();
+}
+function measurementEditor(part){
+  const keys=fieldsBySlot[part.category];
+  if(!keys)return null;
+  const saved=inputs._observations?.[part.name]||{};
+  const details=el('details'), summary=el('summary','Installation measurements');
+  const form=el('form');form.className='fit-wiring';
+  const key=el('select');key.setAttribute('aria-label','Measurement');
+  for(const k of keys)key.add(new Option(measureFields[k][0]+(saved[k]!=null?' ✓':''),k));
+  const label=el('label'), field=el('label','Property');field.append(key);
+  let value;
+  function change(){
+    const [name,unit,choices]=measureFields[key.value];
+    label.replaceChildren(document.createTextNode(unit||'Value'));
+    if(choices){
+      value=el('select');value.add(new Option('Unknown',''));
+      for(const opt of choices)value.add(new Option(opt,opt));
+    }else{
+      value=el('input');value.type='number';value.min='0.001';value.step='any';value.placeholder='Unknown';
+    }
+    value.setAttribute('aria-label',name);value.value=saved[key.value]??'';label.append(value);
+  }
+  key.onchange=change;change();
+  const save=el('button','Save value');
+  form.append(field,label,save);details.append(summary,form);
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const entry={...saved},k=key.value;
+    if(value.value==='')delete entry[k];else entry[k]=value.type==='number'?value.valueAsNumber:value.value;
+    inputs._observations={...inputs._observations,[part.name]:entry};
+    persistWorksheet();compareBuilds();drawCatalog();openFitDetails(part);announce('Measurement saved');
+  };
+  return details;
+}
+function fitComparison(base,other){
+  const t=el('table'),head=t.createTHead().insertRow(),body=t.createTBody();
+  for(const label of ['Component','Baseline','Comparison'])head.append(el('th',label));
+  const builds=[base,other], sets=builds.map(b=>buildParts(b));
+  const categories=new Set(sets.flatMap(s=>Object.keys(s)));
+  if(!categories.size)return el('p','Select a library component to compare its fit.');
+  for(const category of categories){
+    const row=body.insertRow();row.append(el('th',category));
+    sets.forEach((parts,i)=>{
+      const cell=row.insertCell(), part=parts[category];
+      if(!part){cell.textContent='—';return;}
+      const button=el('button');
+      button.title=part.name;
+      button.setAttribute('aria-label',part.name+' compatibility');
+      button.append(fitBadge(mainFit(partFit(builds[i],part))));
+      button.onclick=()=>openFitDetails(part,builds[i],true);
+      cell.append(button);
+    });
+  }
+  return t;
+}

@@ -18,6 +18,8 @@ let stored=false;
 try{
   const saved=JSON.parse(localStorage.getItem(storageKey));
   inputs._parts=restoreParts(saved);
+  if(saved?._observations && typeof saved._observations==='object')inputs._observations=saved._observations;
+  if(saved?._wiring && typeof saved._wiring==='object')inputs._wiring=saved._wiring;
   if(saved) for(const key of Object.keys(defaults)) if(valid(cells[key],saved[key])){inputs[key]=saved[key];stored=true;}
 }catch{}
 let values=calculate(inputs);
@@ -368,6 +370,7 @@ function compareBuilds(){
       else root.textContent='Both builds use identical inputs.';
       break;
     }
+    case 'fit':root.append(fitComparison(base,other));break;
     case 'parts':{
       const left=selectedParts(base._parts),right=selectedParts(other._parts);
       const categories=[...new Set([...Object.keys(left),...Object.keys(right)])].sort();
@@ -411,7 +414,7 @@ $('load-build').onclick=()=>{
   const snapshot=library.get(key);
   const parts=selectedParts(snapshot._parts);
   const differentParts=Object.keys({...parts,...inputs._parts}).some(k=>parts[k]!==inputs._parts[k]);
-  if((differentParts || Object.keys(defaults).some(id=>inputs[id]!==snapshot[id])) && !confirm('Replace current worksheet values with this saved build?'))return;
+  if((differentParts || JSON.stringify(snapshot._observations||{})!==JSON.stringify(inputs._observations||{}) || JSON.stringify(snapshot._wiring||{})!==JSON.stringify(inputs._wiring||{}) || Object.keys(defaults).some(id=>inputs[id]!==snapshot[id])) && !confirm('Replace current worksheet values with this saved build?'))return;
   inputs={...snapshot,_parts:parts};values=calculate(inputs);
   persistWorksheet();
   renderSheet();summary();accents();inspect();compareBuilds();
