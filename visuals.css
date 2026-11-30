@@ -165,3 +165,11 @@ button:disabled{opacity:.45;cursor:default}
 }
 #comparison-results{flex:1;padding-bottom:0}
 @media(max-height:500px){.build-controls{padding:4px 10px}.build-controls select,.comparison-mode select{height:32px}.comparison-mode{padding:3px 10px}#comparison-results th,#comparison-results td{padding-block:4px}}
+@media(max-width:760px),(max-height:500px) and (pointer:coarse){
+  main{overflow:auto;overscroll-behavior-y:contain}
+  .dashboard-view{height:auto;min-height:100%}
+  .workspace,.sheet,#row-viewport,#sheet-figure,#comparison,#comparison-results{flex:none}
+  #row-viewport,#sheet-figure,#comparison-results{overflow:visible}
+  #row-viewport thead{position:static}
+  #sheet-pager,#comparison-pager,#inspect-pager{display:none}
+}

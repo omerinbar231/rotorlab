@@ -56,3 +56,11 @@
 @media(min-width:851px) and (min-height:511px){#catalog-wide{display:flex}}
 @media(max-width:850px),(max-height:510px){#catalog-wide{display:none}}
 .part-estimate{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 9px;border-radius:5px;background:#e7f1ee;color:#235b54;margin:7px 0;padding:8px;font-size:14px}
+@media(max-width:760px),(max-height:500px) and (pointer:coarse){
+  #component-library{height:auto}
+  .catalog-body,.catalog-browser,#catalog-list{flex:none}
+  .catalog-browser{width:100%}
+  #catalog-list{overflow:visible}
+  .catalog-pages{order:-1;border-top:0;border-bottom:1px solid var(--line)}
+  #catalog-prev,#catalog-next,.part-pager{display:none}
+}

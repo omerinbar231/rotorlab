@@ -51,6 +51,7 @@ function summary(){
 const dashboardViews=['workbook','library','comparison'];
 function showView(view,category){
   if(!dashboardViews.includes(view))return;
+  if(compact.matches)document.querySelector('main').scrollTop=0;
   for(const id of dashboardViews)$('view-'+id).hidden=id!==view;
   for(const button of document.querySelectorAll('[data-view]')){
     if(button.dataset.view===view)button.setAttribute('aria-current','page');
@@ -88,6 +89,7 @@ function fitRows(revealId){
   const rows=Array.from($('rows').children);
   const previous=pageStarts[currentPage]||0;
   rows.forEach(row=>row.hidden=false);
+  if(compact.matches)return;
   const height=port.clientHeight-port.querySelector('thead').getBoundingClientRect().height;
   let used=0;
   pageStarts=[0];
@@ -105,6 +107,7 @@ function schedulePagination(){
   cancelAnimationFrame(paginationFrame);
   paginationFrame=requestAnimationFrame(()=>fitRows());
 }
+compact.addEventListener('change',schedulePagination);
 new ResizeObserver(schedulePagination).observe($('row-viewport'));
 $('prev-rows').onclick=()=>{if(currentPage){currentPage--;updatePage();}};
 $('next-rows').onclick=()=>{if(currentPage+1<pageStarts.length){currentPage++;updatePage();}};
@@ -201,6 +204,11 @@ function resultPager(viewport, controls, itemSelector){
   function measure(){
     if(!viewport.clientHeight)return;
     rows=Array.from(viewport.querySelectorAll(itemSelector));
+    if(compact.matches){
+      rows.forEach(row=>row.hidden=false);
+      controls.hidden=true;
+      return;
+    }
     controls.hidden=!rows.length;
     if(!rows.length)return;
     rows.forEach(row=>row.hidden=false);
@@ -223,6 +231,7 @@ function resultPager(viewport, controls, itemSelector){
   }
   previous.onclick=()=>{if(page){page--;display();}};
   next.onclick=()=>{if(page+1<pages.length){page++;display();}};
+  compact.addEventListener('change',schedule);
   new ResizeObserver(schedule).observe(viewport);
   return ()=>{page=0;schedule();};
 }

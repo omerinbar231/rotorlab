@@ -60,8 +60,8 @@ function drawCatalog(){
   const matches=catalogMatches();
   const lastPage=Math.max(0,Math.ceil(matches.length/catalogPageSize)-1);
   catalogPage=Math.min(catalogPage,lastPage);
-  const start=catalogPage*catalogPageSize;
-  const visible=matches.slice(start,start+catalogPageSize);
+  const start=compact.matches?0:catalogPage*catalogPageSize;
+  const visible=compact.matches?matches:matches.slice(start,start+catalogPageSize);
   if(!visible.includes(highlightedPart)) highlightedPart=visible[0];
   const list=$('catalog-list');
   list.replaceChildren();
@@ -81,6 +81,7 @@ function drawCatalog(){
   }
   if(!visible.length)list.append(el('p','No matching components. Try another vendor or search term.'));
   $('catalog-count').textContent=matches.length?(start+1)+'–'+(start+visible.length)+' of '+matches.length:'0 components';
+  if(compact.matches)$('catalog-count').textContent=matches.length+' components';
   $('catalog-prev').disabled=catalogPage===0;
   $('catalog-next').disabled=catalogPage===lastPage;
   drawPartDetails();
@@ -197,6 +198,11 @@ function drawPartDetails(){
     content.scrollTop=0;
   }
   function paginate(focusItem){
+    if(compact.matches){
+      for(const block of content.children)block.classList.remove('off-page');
+      pages.hidden=true;
+      return;
+    }
     const height=content.clientHeight;
     if(!height)return;
     groups=[];
@@ -247,9 +253,10 @@ document.addEventListener('rotorlab:view',event=>{
     updateVendorFilter();resetCatalog();
   }
 });
+compact.addEventListener('change',()=>{catalogPage=0;drawCatalog();});
 new ResizeObserver(entries=>{
   const h=entries[0].contentRect.height;
-  if(!h)return;
+  if(!h || compact.matches)return;
   const nextSize=Math.max(1,Math.min(20,Math.floor(h/62)));
   if(nextSize!==catalogPageSize){catalogPageSize=nextSize;drawCatalog();}
 }).observe($('catalog-list'));
