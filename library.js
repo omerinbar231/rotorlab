@@ -74,9 +74,9 @@ function drawCatalog(){
     const meta=el('small',part.category+' · '+part.vendor);
     const picked=installedName(part.category)===part.name;
     if(picked)meta.append(' · In build');
-    const rows=results.get(part),primary=mainFit(rows),badge=fitBadge(primary);
-    if(primary.state==='pass' && rows.some(r=>r.state==='unknown')){badge.append(' · ?');badge.title+=' Other checks need data.';}
-    button.append(meta,el('strong',part.name),badge);
+    const primary=mainFit(results.get(part));
+    button.append(meta,el('strong',part.name));
+    if(primary)button.append(fitBadge(primary));
     button.setAttribute('aria-pressed',String(highlightedPart===part));
     button.onclick=()=>{
       highlightedPart=part;
@@ -105,7 +105,7 @@ function drawPartDetails(){
   const checkButton=el('button');
   checkButton.type='button';checkButton.className='fit-info';
   const fit=partFit(inputs,part);
-  checkButton.append(el('strong','Compatibility'));
+  checkButton.append(el('strong','Basic fit'));
   for(const [state,[icon,label]] of Object.entries(fitStates)){
     const count=fit.filter(r=>r.state===state).length;
     if(!count)continue;
@@ -292,7 +292,7 @@ updateVendorFilter();
 drawCatalog();
 function fitBadge(row){
   const [icon,label]=fitStates[row.state];
-  const badge=el('b',icon+' '+(row.state==='unknown'?'Needs data':row.label));
+  const badge=el('b',icon+' '+row.label);
   badge.className='fit-badge '+row.state;
   badge.title=label+' · '+row.detail;
   badge.setAttribute('aria-label',badge.title);
@@ -304,7 +304,8 @@ function openFitDetails(part,build=inputs,readOnly=false){
   $('fit-name').textContent=part.name;
   body.replaceChildren();
   const rows=partFit(build,part);
-  const severity=['conflict','warning','condition','pass','estimate','unknown'];
+  if(!rows.length)body.append(el('p','No comparable ratings or dimensions for this selection yet.'));
+  const severity=['conflict','pass'];
   rows.sort((a,b)=>severity.indexOf(a.state)-severity.indexOf(b.state));
   for(const row of rows){
     const info=el('details');
@@ -332,18 +333,32 @@ function openFitDetails(part,build=inputs,readOnly=false){
       for(const name of new Set([...choices,...(value?[value]:[])]))select.add(new Option(name,name));
       select.value=value||'';label.append(select);form.append(label);return select;
     }
-    const rail=choice('Power from',['Battery',...availableRails(parts).map(r=>r.key)],conf.rail);
-    const port=fact(part).serial?choice('Serial port',fact(parts['Flight controller']).ports||[],conf.port):null;
+    const rail=choice('Power from',['Battery',...availableRails(parts).filter(r=>r.source!==part).map(r=>r.key)],conf.rail);
     const label=el('label','Peak rail load (A)'),amps=el('input');
     amps.type='number';amps.min='0';amps.step='any';amps.placeholder='Unknown';amps.value=conf.amps??'';
     label.append(amps);form.append(label);
     const save=el('button','Save connections');form.append(save);
     form.onsubmit=e=>{
       e.preventDefault();
-      inputs._wiring={...inputs._wiring,[part.name]:{rail:rail.value,port:port?.value||'',amps:amps.value===''?null:amps.valueAsNumber}};
+      inputs._wiring={...inputs._wiring,[part.name]:{...conf,rail:rail.value,amps:amps.value===''?null:amps.valueAsNumber}};
       persistWorksheet();compareBuilds();drawCatalog();openFitDetails(part);announce('Connections saved');
     };
-    const setup=el('details');setup.append(el('summary','Power & ports'),form);body.append(setup);
+    const setup=el('details');setup.append(el('summary','Power connection'),form);body.append(setup);
+  }
+  if(!readOnly && ['Battery','ESC','Power distribution'].includes(part.category)){
+    const key=part.category==='ESC'?'escAmps':'packAmps';
+    const req=inputs._observations?.['@build']||{};
+    const section=el('details'),form=el('form');form.className='fit-wiring';
+    const label=el('label',key==='escAmps'?'Required per ESC (A)':'Required at the pack (A)');
+    const value=el('input');value.type='number';value.min='0.001';value.step='any';value.placeholder='Unknown';
+    value.value=req[key]??'';label.append(value);form.append(label,el('button','Save'));
+    section.append(el('summary','Build continuous current'),form);body.append(section);
+    form.onsubmit=e=>{
+      e.preventDefault();const next={...req};
+      if(value.value==='')delete next[key];else next[key]=value.valueAsNumber;
+      inputs._observations={...inputs._observations,'@build':next};
+      persistWorksheet();compareBuilds();drawCatalog();openFitDetails(part);announce('Build current updated');
+    };
   }
   const editor=readOnly?null:measurementEditor(part);if(editor)body.append(editor);
   if(!dialog.open)dialog.showModal();
@@ -395,7 +410,9 @@ function fitComparison(base,other){
       const button=el('button');
       button.title=part.name;
       button.setAttribute('aria-label',part.name+' compatibility');
-      button.append(fitBadge(mainFit(partFit(builds[i],part))));
+      const primary=mainFit(partFit(builds[i],part));
+      if(!primary){cell.textContent='—';return;}
+      button.append(fitBadge(primary));
       button.onclick=()=>openFitDetails(part,builds[i],true);
       cell.append(button);
     });
