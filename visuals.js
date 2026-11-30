@@ -65,11 +65,15 @@ function responseCurve(inputId, outputId, base, trial) {
   const mark=(x,y,trialPoint)=>trialPoint?'<path d="M'+X(x)+' '+(Y(y)-5)+'l5 5 -5 5 -5 -5z" fill="#925221" stroke="white"/>':'<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="4.5" fill="#16756f" stroke="white"/>';
   return '<figure class="sweep"><figcaption>'+cells[outputId].label+' ('+cells[outputId].unit+')</figcaption><svg viewBox="0 0 315 110" role="img" aria-label="'+cells[outputId].label+' versus '+c.label+'. Current '+fmtVisual(base[outputId])+', trial '+fmtVisual(trial[outputId])+' '+cells[outputId].unit+'"><path d="M58 25v55h222 M58 25h222" fill="none" stroke="#c5d5d3"/><polyline points="'+dots+'" fill="none" stroke="#207d78" stroke-width="2.5"/>'+mark(original,base[outputId],false)+mark(alternative,trial[outputId],true)+'<g fill="#465f69" font-size="11"><text x="53" y="29" text-anchor="end">'+fmtVisual(top)+'</text><text x="53" y="83" text-anchor="end">'+fmtVisual(bottom)+'</text><text x="58" y="101">'+fmtVisual(low)+'</text><text x="280" y="101" text-anchor="end">'+fmtVisual(high)+'</text></g></svg><div>'+c.label+' ('+(c.unit||'unitless')+')</div><small>● Current &nbsp; ◆ Trial · Other inputs fixed</small></figure>';
 }
-function impactFigure(ids,base,trial){
+function impactFigure(ids,base,trial,view){
   // Margins can cross zero. Compare them in native units; percentages use
   // only the positive physical outcomes and a common, signed percent scale.
   const physical=ids.filter(id=>!checks.includes(id));
   const margins=ids.filter(id=>checks.includes(id));
+  if(view==='chart'){
+    if(!ids.length)return 'These outcomes are unchanged.';
+    return responseCurve(selected,ids.includes('time')?'time':ids[0],base,trial);
+  }
   const changes=physical.map(id=>100*(trial[id]-base[id])/base[id]);
   const scale=Math.max(...changes.map(Math.abs),1);
   const rows=physical.map((id,i)=>{
@@ -77,8 +81,6 @@ function impactFigure(ids,base,trial){
     return '<div class="delta"><span>'+cells[id].label+'</span><div class="delta-track" aria-hidden="true"><i style="left:'+(delta<0?50-len:50)+'%;width:'+len+'%"></i></div><b>'+(delta>0?'+':'')+fmtVisual(delta)+'%</b><small>'+fmtVisual(base[id])+' → '+fmtVisual(trial[id])+' '+cells[id].unit+'</small></div>';
   }).join('');
   const marginRows=margins.map(id=>'<div class="margin-row"><span>'+cells[id].label+'</span><b>'+fmtVisual(base[id])+' → '+fmtVisual(trial[id])+' '+cells[id].unit+'</b><em class="'+(trial[id]>=0?'pass':'fail')+'">'+(trial[id]>=0?'Met':'Missed')+'</em></div>').join('');
-  const details=physical.length&&margins.length?'<details><summary>Trial requirement margins</summary>'+marginRows+'</details>':marginRows;
-  const lead=ids.includes('time')?'time':ids[0];
-  return responseCurve(selected,lead,base,trial)+(rows?'<div class="delta-key">← Decrease <span>Change from current</span> Increase →</div>'+rows:'')+details;
+  if(view==='margins')return marginRows || 'Requirement margins are unchanged.';
+  return rows?'<div class="delta-key">← Decrease <span>Change from current</span> Increase →</div>'+rows:'Hover estimates are unchanged.';
 }
-

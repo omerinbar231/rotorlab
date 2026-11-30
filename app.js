@@ -1,10 +1,23 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const storageKey='rotorlab.sizing.v1';
-let inputs={...defaults}, group='mass', selected='load';
+function selectedParts(saved){
+  if(!saved || typeof saved!=='object' || Array.isArray(saved))return {};
+  return Object.fromEntries(Object.entries(saved).filter(([category,name])=>category && typeof name==='string' && name.length));
+}
+function restoreParts(snapshot){
+  if(!snapshot || typeof snapshot!=='object')return {};
+  if(Object.hasOwn(snapshot,'_parts'))return selectedParts(snapshot._parts);
+  const battery=powerParts.find(part=>part.category==='Battery' && part.vendor==='Tattu' &&
+    [2600,3000,3700,5200].includes(part.inputs.capacity) && part.inputs.series===4 &&
+    Object.entries(part.inputs).every(([id,value])=>snapshot[id]===value));
+  return battery?{Battery:battery.name}:{};
+}
+let inputs={...defaults,_parts:{}}, group='mass', selected='load';
 let stored=false;
 try{
   const saved=JSON.parse(localStorage.getItem(storageKey));
+  inputs._parts=restoreParts(saved);
   if(saved) for(const key of Object.keys(defaults)) if(valid(cells[key],saved[key])){inputs[key]=saved[key];stored=true;}
 }catch{}
 let values=calculate(inputs);
@@ -35,34 +48,92 @@ compact.addEventListener('change',()=>{if(!compact.matches && dialog.open)dialog
 function summary(){
   $('summary').innerHTML=['total','thrust','power','time'].map(id=>'<button type="button" data-cell="'+id+'"><span>'+cells[id].label+'</span><strong>'+number(values[id],2)+' <small>'+cells[id].unit+'</small></strong></button>').join('');
 }
-const batteryModels=[
-  {capacity:2600,pack:267,cRate:100,series:4,cellV:3.7},
-  {capacity:3000,pack:290,cRate:100,series:4,cellV:3.7},
-  {capacity:3700,pack:372,cRate:45,series:4,cellV:3.7},
-  {capacity:5200,pack:437,cRate:35,series:4,cellV:3.7}
-];
-const packPicker=$('pack-picker');
-packPicker.add(new Option('Custom specifications',''));
-packPicker.options[0].disabled=true;
-for(const [i,p] of batteryModels.entries()){
-  packPicker.add(new Option('Tattu '+p.capacity+' mAh · '+p.series+'S · '+p.cRate+'C',String(i)));
+const dashboardViews=['workbook','library','comparison'];
+function showView(view,category){
+  if(!dashboardViews.includes(view))return;
+  for(const id of dashboardViews)$('view-'+id).hidden=id!==view;
+  for(const button of document.querySelectorAll('[data-view]')){
+    if(button.dataset.view===view)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  if(view==='workbook')schedulePagination();
+  if(view==='comparison')refreshBuilds();
+  if(view==='library')window.componentLibrary?.refresh();
+  document.dispatchEvent(new CustomEvent('rotorlab:view',{detail:{view,category}}));
 }
+for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>showView(button.dataset.view);
+$('choose-pack').onclick=()=>showView('library','Battery');
+function openSave(){
+  $('build-status').textContent='';
+  $('save-dialog').showModal();
+  $('build-name').focus();
+}
+$('save-action').onclick=$('first-save').onclick=openSave;
+$('cancel-save').onclick=()=>$('save-dialog').close();
+$('show-notes').onclick=()=>$('notes-dialog').showModal();
+$('close-notes').onclick=()=>$('notes-dialog').close();
+let pageStarts=[0], currentPage=0, paginationFrame=0;
+function updatePage(){
+  const rows=Array.from($('rows').children);
+  const first=pageStarts[currentPage]||0, end=pageStarts[currentPage+1]??rows.length;
+  rows.forEach((row,index)=>row.hidden=index<first || index>=end);
+  $('row-range').textContent=(first+1)+'–'+end+' of '+rows.length;
+  $('prev-rows').disabled=currentPage===0;
+  $('next-rows').disabled=currentPage>=pageStarts.length-1;
+  $('row-viewport').scrollTop=0;
+}
+function fitRows(revealId){
+  const port=$('row-viewport');
+  if(!port.clientHeight)return;
+  const rows=Array.from($('rows').children);
+  const previous=pageStarts[currentPage]||0;
+  rows.forEach(row=>row.hidden=false);
+  const height=port.clientHeight-port.querySelector('thead').getBoundingClientRect().height;
+  let used=0;
+  pageStarts=[0];
+  for(const [i,row] of rows.entries()){
+    const h=row.getBoundingClientRect().height;
+    if(used && used+h>height){pageStarts.push(i);used=0;}
+    used+=h;
+  }
+  const target=revealId?rows.findIndex(row=>row.dataset.row===revealId):previous;
+  currentPage=0;
+  while(currentPage+1<pageStarts.length && pageStarts[currentPage+1]<=target)currentPage++;
+  updatePage();
+}
+function schedulePagination(){
+  cancelAnimationFrame(paginationFrame);
+  paginationFrame=requestAnimationFrame(()=>fitRows());
+}
+new ResizeObserver(schedulePagination).observe($('row-viewport'));
+$('prev-rows').onclick=()=>{if(currentPage){currentPage--;updatePage();}};
+$('next-rows').onclick=()=>{if(currentPage+1<pageStarts.length){currentPage++;updatePage();}};
+function showChart(chart){
+  $('sheet-figure').hidden=!chart;
+  $('row-viewport').hidden=$('sheet-pager').hidden=chart;
+  $('show-chart').setAttribute('aria-pressed',String(chart));
+  $('show-parameters').setAttribute('aria-pressed',String(!chart));
+  if(!chart)schedulePagination();
+}
+$('show-parameters').onclick=()=>showChart(false);
+$('show-chart').onclick=()=>showChart(true);
 function persistWorksheet(){
   try{localStorage.setItem(storageKey,JSON.stringify(inputs));$('saved').textContent='Saved locally';}
   catch{$('saved').textContent='Session only';}
 }
-function syncPack(){
-  const index=batteryModels.findIndex(p=>Object.entries(p).every(([id,value])=>inputs[id]===value));
-  packPicker.value=index<0?'':String(index);
+function applyComponent(category,name,updates={}){
+  if(!category || !Object.entries(updates).every(([id,v])=>Object.hasOwn(defaults,id) && valid(cells[id],v)))return false;
+  const parts={...inputs._parts};
+  if(name)parts[category]=name;
+  else delete parts[category];
+  inputs={...inputs,...updates,_parts:parts};values=calculate(inputs);
+  persistWorksheet();renderSheet();summary();accents();inspect();compareBuilds();
+  window.componentLibrary?.refresh();
+  return true;
 }
-packPicker.onchange=()=>{
-  Object.assign(inputs,batteryModels[packPicker.value]);
-  values=calculate(inputs);
-  renderSheet();summary();accents();inspect();compareBuilds();persistWorksheet();
-};
 function renderSheet(){
   $('pack-library').hidden=group!=='battery';
-  syncPack();
+  currentPage=0;pageStarts=[0];schedulePagination();
   picker.value=group;
   $('sheet-title').textContent=sections[group][0];
   $('message').textContent='';
@@ -89,12 +160,14 @@ function navigate(id){
   const change=group!==cells[id].group;
   group=cells[id].group;selected=id;
   if(change)renderSheet();
+  fitRows(id);
   accents();inspect();
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-cell]');
   if(!b)return;
   const fromOutside=!b.closest('#rows');
+  if(fromOutside && !$('sheet-figure').contains(b))showChart(false);
   navigate(b.dataset.cell);
   if(compact.matches){
     if(!dialog.open){
@@ -113,28 +186,94 @@ function trialValue(c){
   const step=c.integer?1:Math.max(Math.abs(cur)*.1,c.value*.1,.1);
   return Number((cur+step<=c.max?cur+step:Math.max(c.min,cur-step)).toPrecision(7));
 }
-function inspect(){
-  const c=cells[selected], dependents=ids.filter(id=>cells[id].deps.includes(selected));
-  let body='<p class="kicker">'+(c.expr?'Equation inspector':'Input inspector')+'</p><h2 id="parameter-name">'+c.label+'</h2>';
-  if(c.expr){
-    body+='<div class="formula"><b>'+c.symbol+' = '+equation(c)+'</b><code>'+equation(c,true)+' = '+reading(c.id)+'</code></div>';
-    body+='<h3>Flows into '+c.symbol+'</h3><div class="branch upstream">'+links(c.deps)+'</div>';
-  }else{
-    body+='<h3>What if this value changed?</h3><label class="trial">Try a value <span><input id="trial" type="number" inputmode="'+(c.integer?'numeric':'decimal')+'" enterkeyhint="done" step="'+(c.integer?'1':'any')+'" min="'+c.min+'" max="'+c.max+'" value="'+trialValue(c)+'" required> '+(c.unit||'')+'</span></label><div id="impact" aria-live="polite"></div>';
+// Measure real row heights so a long name or a larger system font gets its own space.
+function resultPager(viewport, controls, itemSelector){
+  const [label,previous,next]=controls.children;
+  let page=0, pages=[], rows=[], frame=0;
+  function display(){
+    const first=pages[page]||0, end=pages[page+1]??rows.length;
+    rows.forEach((row,i)=>row.hidden=i<first || i>=end);
+    label.textContent=(first+1)+'–'+end+' of '+rows.length;
+    previous.disabled=page===0;
+    next.disabled=page+1>=pages.length;
+    viewport.scrollTop=0;
   }
-  if(dependents.length)body+='<h3>'+c.symbol+' feeds</h3><div class="branch">'+links(dependents)+'</div>';
-  if(checks.includes(c.id))body+='<p class="check '+(values[c.id]>=0?'pass':'fail')+'">'+(values[c.id]>=0?'Requirement met':'Requirement missed')+'</p>';
-  if(c.source)body+='<p class="source">'+refLink(references[c.source])+'</p>';
-  body+='<details class="definition"><summary>Definition &amp; assumptions</summary><p>'+c.description+'</p></details>';
-  $('inspector').innerHTML=body;
-  if(!c.expr){$('trial').oninput=impact;impact();}
+  function measure(){
+    if(!viewport.clientHeight)return;
+    rows=Array.from(viewport.querySelectorAll(itemSelector));
+    controls.hidden=!rows.length;
+    if(!rows.length)return;
+    rows.forEach(row=>row.hidden=false);
+    viewport.scrollTop=0;
+    const inset=rows[0].getBoundingClientRect().top-viewport.getBoundingClientRect().top;
+    const room=viewport.clientHeight-inset-parseFloat(getComputedStyle(viewport).paddingBottom)-1;
+    pages=[0];
+    let used=0;
+    rows.forEach((row,i)=>{
+      const h=row.getBoundingClientRect().height;
+      if(used && used+h>room){pages.push(i);used=0;}
+      used+=h;
+    });
+    page=Math.min(page,pages.length-1);
+    display();
+  }
+  function schedule(){
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(measure);
+  }
+  previous.onclick=()=>{if(page){page--;display();}};
+  next.onclick=()=>{if(page+1<pages.length){page++;display();}};
+  new ResizeObserver(schedule).observe(viewport);
+  return ()=>{page=0;schedule();};
 }
-function impact(){
-  const c=cells[selected], trial=$('trial').valueAsNumber;
-  if(!valid(c,trial)){$('impact').textContent='Enter '+(c.integer?'a whole number':'a value')+' between '+c.min+' and '+c.max+'.';return;}
-  const simulated=calculate({...inputs,[selected]:trial});
-  const changed=outcomes.filter(id=>Math.abs(simulated[id]-values[id])>1e-10);
-  $('impact').innerHTML=changed.length?impactFigure(changed,values,simulated):'These outcomes are unchanged.';
+function pagerMarkup(label){
+  return '<span aria-live="polite"></span><button aria-label="Previous '+label+'">‹</button><button aria-label="Next '+label+'">›</button>';
+}
+const inspector=$('inspector');
+inspector.innerHTML='<p class="kicker" id="inspect-type"></p><h2 id="parameter-name"></h2><label class="inspect-view">View <select id="inspect-mode"></select></label><div id="trial-controls"></div><div id="inspect-panel"></div><div class="pager" id="inspect-pager" hidden>'+pagerMarkup('details')+'</div>';
+const inspectPanel=$('inspect-panel'), mode=$('inspect-mode');
+const resetInspectPager=resultPager(inspectPanel,$('inspect-pager'),'.link,.delta,.margin-row');
+let inspectedId, dependents=[];
+function inspect(){
+  const c=cells[selected];
+  const previous=selected===inspectedId?mode.value:'';
+  inspectedId=selected;
+  dependents=ids.filter(id=>cells[id].deps.includes(selected));
+  $('inspect-type').textContent=c.expr?'Equation inspector':'Input inspector';
+  $('parameter-name').textContent=c.label;
+  mode.replaceChildren();
+  const tabs=c.expr?[['formula','Equation'],['up','Inputs to this equation']]:[['chart','What-if chart'],['changes','Change in estimates'],['margins','Change in margins']];
+  if(dependents.length)tabs.push(['down','Used by']);
+  tabs.push(['definition','Definition & assumptions']);
+  for(const [key,title] of tabs)mode.add(new Option(title,key));
+  if(tabs.some(([key])=>key===previous))mode.value=previous;
+  $('trial-controls').innerHTML=c.expr?'':'<label class="trial">Try a value <span><input id="trial" type="number" inputmode="'+(c.integer?'numeric':'decimal')+'" enterkeyhint="done" step="'+(c.integer?'1':'any')+'" min="'+c.min+'" max="'+c.max+'" value="'+trialValue(c)+'" required> '+c.unit+'</span></label>';
+  if(!c.expr)$('trial').oninput=drawInspection;
+  drawInspection();
+}
+mode.onchange=drawInspection;
+function drawInspection(){
+  const c=cells[selected], view=mode.value;
+  const trialView=['chart','changes','margins'].includes(view);
+  $('trial-controls').hidden=!trialView;
+  inspectPanel.dataset.mode=view;
+  if(trialView){
+    const trial=$('trial').valueAsNumber;
+    if(!valid(c,trial))inspectPanel.textContent='Enter '+(c.integer?'a whole number':'a value')+' between '+c.min+' and '+c.max+'.';
+    else{
+      const sim=calculate({...inputs,[selected]:trial});
+      const changed=outcomes.filter(id=>Math.abs(sim[id]-values[id])>1e-10);
+      inspectPanel.innerHTML=impactFigure(changed,values,sim,view);
+    }
+  }else if(view==='up'||view==='down'){
+    inspectPanel.innerHTML='<div class="branch">'+links(view==='up'?c.deps:dependents)+'</div>';
+  }else if(view==='definition'){
+    inspectPanel.innerHTML='<p>'+c.description+'</p>'+(c.source?'<p class="source">'+refLink(references[c.source])+'</p>':'');
+  }else{
+    inspectPanel.innerHTML='<div class="formula"><b>'+c.symbol+' = '+equation(c)+'</b><code>'+equation(c,true)+' = '+reading(c.id)+'</code></div>';
+    if(checks.includes(c.id))inspectPanel.innerHTML+='<p class="check '+(values[c.id]>=0?'pass':'fail')+'">'+(values[c.id]>=0?'Requirement met':'Requirement missed')+'</p>';
+  }
+  resetInspectPager();
 }
 $('rows').addEventListener('focusin',e=>{
   if(e.target.dataset.input && selected!==e.target.dataset.input)navigate(e.target.dataset.input);
@@ -148,9 +287,10 @@ $('rows').addEventListener('input',e=>{
     return;
   }
   e.target.removeAttribute('aria-invalid');$('message').textContent='';
-  inputs[id]=v;values=calculate(inputs);selected=id;syncPack();
+  inputs[id]=v;values=calculate(inputs);selected=id;
   summary();accents();inspect();
   persistWorksheet();
+  window.componentLibrary?.refresh();
 });
 $('rows').addEventListener('focusout',e=>{
   const id=e.target.dataset.input;
@@ -165,13 +305,14 @@ renderSheet();summary();accents();inspect();
 document.getElementById('startup-note').remove();
 const buildPrefix='rotorlab.build.v1.';
 let library=new Map();
+const resetComparisonPager=resultPager($('comparison-results'),$('comparison-pager'),'tbody tr');
 function refreshBuilds(){
   library=new Map();
   try{
     for(const key of Object.keys(localStorage).filter(k=>k.startsWith(buildPrefix)).sort()){
       let snapshot;
       try{snapshot=JSON.parse(localStorage.getItem(key));}catch{continue;}
-      if(snapshot && Object.keys(defaults).every(id=>valid(cells[id],snapshot[id])))library.set(key,snapshot);
+      if(snapshot && Object.keys(defaults).every(id=>valid(cells[id],snapshot[id])))library.set(key,{...snapshot,_parts:restoreParts(snapshot)});
     }
   }catch{}
   for(const id of ['baseline','candidate']){
@@ -182,6 +323,7 @@ function refreshBuilds(){
     if(library.has(previous))select.value=previous;
   }
   $('comparison').hidden=!library.size;
+  $('comparison-empty').hidden=!!library.size;
   compareBuilds();
 }
 function compareBuilds(){
@@ -193,7 +335,7 @@ function compareBuilds(){
   root.replaceChildren();
   function table(title,keys){
     const t=document.createElement('table');
-    t.createCaption().textContent=title;
+    t.setAttribute('aria-label',title);
     const head=t.createTHead().insertRow();
     for(const label of ['Parameter','Baseline','Comparison','Change']){
       head.appendChild(document.createElement('th')).textContent=label;
@@ -207,11 +349,34 @@ function compareBuilds(){
     }
     root.append(t);
   }
-  table('Hover estimates',['total','thrust','power','time']);
-  const different=Object.keys(defaults).filter(id=>a[id]!==b[id]);
-  if(different.length)table('Inputs that differ',different);
-  else root.append('Both builds use identical inputs.');
-  table('Requirement margins',checks);
+  resetComparisonPager();
+  switch($('comparison-kind').value){
+    case 'outcomes':table('Hover estimates',['total','thrust','power','time']);break;
+    case 'checks':table('Requirement margins',checks);break;
+    case 'inputs':{
+      const different=Object.keys(defaults).filter(id=>a[id]!==b[id]);
+      if(different.length)table('Changed inputs',different);
+      else root.textContent='Both builds use identical inputs.';
+      break;
+    }
+    case 'parts':{
+      const left=selectedParts(base._parts),right=selectedParts(other._parts);
+      const categories=[...new Set([...Object.keys(left),...Object.keys(right)])].sort();
+      if(!categories.length){root.textContent='Neither build has a library component selected.';break;}
+      const t=document.createElement('table');
+      const header=t.createTHead().insertRow();
+      for(const label of ['Component','Baseline','Comparison'])header.appendChild(document.createElement('th')).textContent=label;
+      const body=t.createTBody();
+      for(const category of categories){
+        const row=body.insertRow();
+        row.appendChild(document.createElement('th')).textContent=category;
+        row.insertCell().textContent=left[category]||'—';
+        row.insertCell().textContent=right[category]||'—';
+      }
+      root.append(t);
+      break;
+    }
+  }
 }
 $('save-build').onsubmit=e=>{
   e.preventDefault();
@@ -226,19 +391,34 @@ $('save-build').onsubmit=e=>{
   if(library.size>1)$('candidate').value=key;
   compareBuilds();
   $('build-name').value='';
-  $('build-status').textContent='Saved '+name+'.';
+  $('save-dialog').close();
+  $('saved').textContent='Saved '+name;
+  announce('Saved '+name+'.');
 };
-$('baseline').onchange=$('candidate').onchange=compareBuilds;
+$('comparison-kind').onchange=$('baseline').onchange=$('candidate').onchange=compareBuilds;
 $('load-build').onclick=()=>{
   const key=$('baseline').value;
   if(!library.has(key))return;
-  if(Object.keys(defaults).some(id=>inputs[id]!==library.get(key)[id]) && !confirm('Replace current worksheet values with this saved build?'))return;
-  inputs={...library.get(key)};values=calculate(inputs);
+  const snapshot=library.get(key);
+  const parts=selectedParts(snapshot._parts);
+  const differentParts=Object.keys({...parts,...inputs._parts}).some(k=>parts[k]!==inputs._parts[k]);
+  if((differentParts || Object.keys(defaults).some(id=>inputs[id]!==snapshot[id])) && !confirm('Replace current worksheet values with this saved build?'))return;
+  inputs={...snapshot,_parts:parts};values=calculate(inputs);
   persistWorksheet();
   renderSheet();summary();accents();inspect();compareBuilds();
-  $('build-status').textContent='Loaded '+key.slice(buildPrefix.length)+'.';
+  showView('workbook');
+  window.componentLibrary?.refresh();
+  announce('Loaded '+key.slice(buildPrefix.length)+'.');
 };
 $('rows').addEventListener('input',compareBuilds);
 window.addEventListener('storage',e=>{if(!e.key||e.key.startsWith(buildPrefix))refreshBuilds();});
 refreshBuilds();
 
+
+let announcementTimer;
+function announce(message){
+  const output=$('announcement');
+  output.textContent=message;
+  clearTimeout(announcementTimer);
+  announcementTimer=setTimeout(()=>output.textContent='',3300);
+}

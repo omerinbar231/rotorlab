@@ -31,13 +31,137 @@
   .summary{margin:14px 0 4px}
   body:has(#parameter-dialog[open]){overflow:hidden}
 }
-#builds{background:white;border:1px solid #c8d5d5;border-radius:8px;padding:12px 16px;margin:16px 0}
-#builds summary{cursor:pointer;font-weight:700}
-#builds form,.build-controls{display:flex;align-items:end;flex-wrap:wrap;gap:12px}
-#builds label{display:grid;gap:4px;min-width:0}
-#builds input,#builds select,#builds button{max-width:100%;min-height:44px;font:inherit;padding:6px 10px;border:1px solid #9cb8b7;border-radius:5px}
-#builds button{background:#235e59;color:white;cursor:pointer}
+
+/* The dashboard owns the viewport. Worksheets page their rows, and the
+   inspector and catalogue can expose longer detail within their own panes. */
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column}
+.bar{flex:none;height:56px;padding:0 clamp(12px,3vw,48px);gap:clamp(12px,2.4vw,38px)}
+.view-nav,.utility,.sheet-switch,.action-row,.pager{display:flex;align-items:center}
+.view-nav{height:100%}
+.view-nav button{height:100%;position:relative;padding:0 clamp(8px,1.5vw,23px);color:#c2d2d5;font-weight:550}
+.view-nav button[aria-current="page"]{color:white;background:#294550}
+.view-nav button[aria-current="page"]::after{content:'';position:absolute;inset:auto 10px 0;height:3px;background:#89c9c2}
+#save-action,.primary,#first-save{border-radius:6px;padding:8px 18px;font-weight:650;background:#c4ebe3;color:#153f3d}
+#save-action:hover,#first-save:hover{background:#ddf4ed}
+main{flex:1;width:100%;max-width:none;min-height:0;padding:clamp(10px,2vh,22px) clamp(10px,2.8vw,48px);margin:0}
+.dashboard-view{height:100%;min-height:0;display:flex;flex-direction:column;gap:clamp(6px,1.5vh,16px)}
+.title h1{font-size:clamp(24px,2.8vw,38px);line-height:1.12}
+.utility{gap:14px}
+.utility button,.utility a,#choose-pack{color:var(--blue);text-decoration:none;font-size:14px;font-weight:600;padding:4px 0}
+.utility button:hover,.utility a:hover,#choose-pack:hover{text-decoration:underline}
+.summary{margin:0;flex:none}
+.summary button{padding:clamp(5px,1.4vh,14px) clamp(9px,1.8vw,24px);gap:0}
+.summary strong{font-size:clamp(20px,2vw,32px)}
+#menu{margin:0;flex:none}#menu button{padding:6px clamp(6px,1.05vw,16px)}
+.workspace{flex:1;min-height:0;align-items:stretch}
+.sheet{min-height:0;display:flex;flex-direction:column}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 14px;flex:none}
+.sheet-head h2{font-size:clamp(16px,1.8vw,23px)}
+.sheet-switch{background:#e6efee;border-radius:5px;padding:3px}
+.sheet-switch button{padding:4px 9px;font-size:13px;border-radius:3px}
+.sheet-switch button[aria-pressed=true]{background:white;color:#175a55;box-shadow:0 1px 3px #0002;font-weight:650}
+#pack-library{padding:0 14px 4px}
+#row-viewport,#sheet-figure{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#row-viewport thead{position:sticky;top:0;z-index:1}
+#row-viewport th:first-child{width:55%}
+#row-viewport th:nth-child(2){width:28%}
+#row-viewport table{table-layout:fixed}
+#row-viewport tbody th,#row-viewport td{padding-block:4px}
+#row-viewport tbody button{min-height:34px}
+.pager{flex:none;justify-content:flex-end;gap:6px;border-top:1px solid var(--line);padding:4px 10px;background:#f2f6f6;font-size:13px;color:var(--muted)}
+.pager span{margin-right:auto}
+.pager button{width:34px;height:30px;border:1px solid var(--line);border-radius:4px;background:white;font-size:20px;line-height:1}
+button:disabled{opacity:.45;cursor:default}
+.workspace>#inspector{overflow:auto;min-height:0;overscroll-behavior:contain}
+#view-library>#component-library{flex:1;min-height:0;min-width:0}
+#comparison-empty{margin:auto;text-align:center}
+#comparison-empty p{margin:8px 0 18px}
+#comparison{display:flex;flex-direction:column;min-height:0;flex:1;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
+.build-controls{display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:14px;border-bottom:1px solid var(--line);background:#eaf2f1}
+.build-controls label,#save-build label{display:grid;gap:3px;min-width:0;font-size:13px;font-weight:600}
+.build-controls select,.comparison-mode select,#save-build input{font:inherit;color:var(--ink);max-width:100%;height:40px;border:1px solid #b8c9c8;border-radius:5px;background:white;padding:4px 8px}
+.build-controls select{width:clamp(130px,21vw,320px)}
+#load-build,.action-row button{border:1px solid var(--line);border-radius:5px;min-height:40px;padding:6px 12px;font:inherit}
+.comparison-mode{padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:14px}
+#comparison-results{padding:0 14px 12px;min-height:0;overflow:auto;overscroll-behavior:contain}
 #comparison-results table{width:100%;table-layout:fixed;font-variant-numeric:tabular-nums}
-#comparison-results th,#comparison-results td{width:auto;overflow-wrap:anywhere;padding:8px 4px;font-size:clamp(12px,2vw,16px)}
-#comparison-results td{ text-align:right }
-#comparison-results caption{text-align:left;font-weight:bold;padding:16px 0 6px}
+#comparison-results th,#comparison-results td{overflow-wrap:anywhere;padding:9px 6px;font-size:clamp(12px,1.4vw,16px);border-bottom:1px solid var(--soft)}
+#comparison-results th:first-child{width:40%;text-align:left}
+#comparison-results th:not(:first-child),#comparison-results td{text-align:right}
+#save-dialog,#notes-dialog{max-width:min(96vw,490px);width:100%;max-height:90dvh;overflow:auto;border-radius:12px;border:1px solid var(--line);color:var(--ink);padding:0}
+#save-dialog::backdrop,#notes-dialog::backdrop{background:#152e39a1}
+#save-build,.notes-copy{padding:20px}
+#save-build p,.notes-copy p{margin:10px 0 16px}
+#save-build input{text-align:left;font-size:16px}
+.action-row{justify-content:flex-end;gap:8px}
+#build-status:not(:empty){color:#8c402d}
+@media(max-width:760px),(max-height:500px) and (pointer:coarse){
+  .bar{height:auto;display:grid;grid-template-columns:1fr auto;grid-template-rows:42px 39px;gap:0;padding:0 10px}
+  .brand{font-size:19px}.rotor{font-size:24px}
+  .view-nav{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr)}
+  #save-action{grid-area:1/2;padding:5px 12px}
+  #saved{display:none}
+  main{padding:8px 9px max(6px,env(safe-area-inset-bottom))}
+  .dashboard-view{gap:6px}
+  .title h1{font-size:22px}
+  .utility{gap:9px}.utility button,.utility a{font-size:12px}
+  .summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .summary button{padding:4px 9px}
+  .summary span{font-size:11px}.summary strong{font-size:20px}.summary small{font-size:12px}
+  .summary button::after{display:none}
+  .phone-menu{margin:0;padding:0;position:static;font-size:13px}
+  .phone-menu select{min-height:36px}
+  .workspace{display:flex;flex-direction:column}
+  .sheet{flex:1}
+  .sheet-head{padding:6px 9px}.sheet-switch button{min-height:32px}
+  #row-viewport tbody button{min-height:40px}
+  #row-viewport input{min-height:40px}
+  .pager{padding:3px 6px}.pager button{width:42px;height:34px}
+  .build-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:8px}
+  .build-controls select{width:100%}
+  #load-build{justify-self:start;min-height:32px;font-size:13px}
+  .comparison-mode{padding:6px 8px}
+  #comparison-results{padding:0 7px 7px}
+}
+@media(max-height:530px){
+  .dashboard-view{gap:4px}
+  #view-workbook>.title h1{font-size:18px}
+  #view-workbook>.summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .summary button{padding:3px 6px}.summary strong{font-size:17px}.summary span{font-size:11px}
+  .sheet-head{padding-block:3px}
+}
+@media(max-height:530px) and (min-width:540px){
+  .bar{display:flex;height:41px;gap:12px}.view-nav{display:flex}.view-nav button{padding-inline:12px}#save-action{margin-left:auto}
+}
+#announcement:not(:empty){position:fixed;z-index:4;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#183440;color:white;border-radius:6px;padding:10px 14px;max-width:90vw;font-size:14px;overflow-wrap:anywhere;box-shadow:0 2px 10px #102e3533}
+#saved{min-width:0;max-width:min(24vw,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:420px){#view-workbook>.title{gap:3px}.utility{gap:6px}.utility button,.utility a{font-size:11px}}
+#comparison-results{flex:1}
+#inspector{display:flex;flex-direction:column;min-height:0;gap:8px;overflow:hidden}
+#inspect-type,#parameter-name{flex:none;margin:0}
+#inspector #parameter-name{margin:0;font-size:clamp(17px,2vw,24px)}
+.inspect-view{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.inspect-view select{flex:1;min-width:0;min-height:34px;font:inherit;border:1px solid var(--line);border-radius:5px;padding:3px 6px;background:white;color:var(--ink)}
+#inspect-panel{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#inspect-panel .formula,#inspect-panel .sweep{margin:0}
+#inspect-panel .margin-row{margin:0;padding:7px 0;border-bottom:1px solid var(--soft)}
+#inspect-panel .sweep{display:flex;flex-direction:column;max-height:100%;box-sizing:border-box}
+#inspect-panel .sweep svg{flex:0 1 112px;min-height:30px}
+#inspect-pager[hidden],#comparison-pager[hidden]{display:none}
+#dialog-content{display:flex;flex:1;min-height:0}
+#dialog-content #inspector{flex:1;padding:12px 16px}
+#parameter-dialog[open]{display:flex;flex-direction:column;height:min(600px,88dvh);overflow:hidden}
+@media(max-height:530px){
+  #inspector,#dialog-content #inspector{gap:4px;padding:7px 11px}
+  #inspect-type{display:none}
+  #parameter-dialog .dialog-bar{padding-block:0}
+  #parameter-dialog .dialog-bar button{min-height:32px}
+  #inspector .trial input{min-height:32px}
+  #parameter-dialog[open]{height:96dvh;max-height:96dvh}
+  #inspect-panel .sweep{padding:4px 8px}
+  #comparison-results th,#comparison-results td{padding-block:4px}
+}
+#comparison-results{flex:1;padding-bottom:0}
+@media(max-height:500px){.build-controls{padding:4px 10px}.build-controls select,.comparison-mode select{height:32px}.comparison-mode{padding:3px 10px}#comparison-results th,#comparison-results td{padding-block:4px}}

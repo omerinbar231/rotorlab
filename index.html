@@ -2,45 +2,58 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#183440"><title>Rotorlab · Sizing workbook</title>
-  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="visuals.css"><script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="app.js"></script>
+  <meta name="theme-color" content="#183440"><title>Rotorlab · Design workbook</title>
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="visuals.css"><link rel="stylesheet" href="library.css">
+  <script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="catalog-power.js"></script><script defer src="catalog-airframe.js"></script><script defer src="catalog-accessories.js"></script><script defer src="app.js"></script><script defer src="library.js"></script>
 </head>
 <body>
-<header class="bar"><div class="brand"><span class="rotor" aria-hidden="true">✥</span> Rotorlab</div><span class="divider"></span><span>Engineering workbook</span><span id="saved">Local worksheet</span></header>
-<main><p id="startup-note">Download this file and open it in a browser with JavaScript enabled to load the worksheets. Attachment previews may show only the headings.</p>
-  <div class="title"><div><p class="kicker">Multirotor design</p><h1>Sizing workbook</h1></div><a class="guide-link" href="hover-theory.html">Illustrated theory guide ↗</a></div>
-  <section class="summary" id="summary" aria-label="Aircraft estimates"></section>
-  <details id="builds"><summary>Saved builds &amp; comparison</summary>
-    <p>Save a snapshot in this browser. Later edits affect your working copy.</p>
-    <form id="save-build"><label>Build name <input id="build-name" maxlength="60" required></label><button>Save snapshot</button></form>
-    <p id="build-status" role="status"></p>
-    <div id="comparison" hidden><div class="build-controls"><label>Baseline <select id="baseline"></select></label><label>Compare with <select id="candidate"></select></label><button id="load-build">Load baseline into worksheet</button></div>
-    <div id="comparison-results"></div></div>
-  </details>
-  <nav id="menu" aria-label="Parameter worksheets"></nav>
-  <label class="phone-menu">Worksheet <select id="sheet-picker" aria-label="Choose worksheet"></select></label>
-  <div class="workspace">
-    <section class="sheet" aria-labelledby="sheet-title">
-      <div class="sheet-head"><h2 id="sheet-title"></h2><p class="phone-hint">Tap a parameter name for its chart or equation.</p></div>
-      <div id="pack-library" hidden style="padding:1rem"><label>Battery model <select id="pack-picker" style="max-width:100%;min-height:44px;font-size:1rem"></select></label>
-        <small><a href="https://www.genstattu.com/content/instock/Tattu-UAV-Product-Brochure.pdf#page=11" target="_blank" rel="noopener">Manufacturer specifications</a> · Listed mass ±5 g</small>
-      </div>
-      <div id="sheet-figure"></div>
-      <table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Unit</th></tr></thead><tbody id="rows"></tbody></table>
-      <div id="message" role="status"></div>
-    </section>
-    <aside id="inspector" aria-label="Parameter relationships"></aside>
-  </div>
-  <dialog id="parameter-dialog" aria-labelledby="parameter-name">
-    <div class="dialog-bar"><span>Parameter details</span><button type="button" id="close-details">Done</button></div>
-    <div id="dialog-content"></div>
-  </dialog>
-  <details id="methods"><summary>Model notes &amp; sources</summary><div>
-    <p>This example describes steady, level hover in still air with equal, nonoverlapping rotors. The required thrust ratio defines a second static operating point for electrical checks. All starting values are example assumptions except the cited propeller coefficients.</p>
-    <p>Use matched static thrust and power coefficients for your propeller and speed range. Motor parameters use a consistent equivalent DC convention. The model assumes nominal pack voltage and constant ESC efficiency. Forward flight, thermal limits, propeller strength, interference and battery sag need separate models or measurements.</p>
-    <ul id="refs"></ul>
-  </div></details>
+<header class="bar">
+  <div class="brand"><span class="rotor" aria-hidden="true">✥</span> Rotorlab</div>
+  <nav class="view-nav" aria-label="Main navigation">
+    <button type="button" data-view="workbook" aria-current="page">Workbook</button>
+    <button type="button" data-view="library">Library</button>
+    <button type="button" data-view="comparison">Comparison</button>
+  </nav>
+  <span id="saved" role="status">Local worksheet</span><button id="save-action" type="button">Save build</button>
+</header>
+<main>
+  <p id="startup-note">Open this workbook in a browser with JavaScript enabled to edit your build.</p>
+  <section id="view-workbook" class="dashboard-view" aria-labelledby="workbook-title">
+    <div class="title"><h1 id="workbook-title">Sizing workbook</h1><div class="utility"><button type="button" id="show-notes">Model notes</button><a href="hover-theory.html">Theory guide ↗</a></div></div>
+    <section class="summary" id="summary" aria-label="Aircraft estimates"></section>
+    <nav id="menu" aria-label="Parameter worksheets"></nav>
+    <label class="phone-menu">Worksheet <select id="sheet-picker" aria-label="Choose worksheet"></select></label>
+    <div class="workspace">
+      <section class="sheet" aria-labelledby="sheet-title">
+        <div class="sheet-head"><h2 id="sheet-title"></h2><div class="sheet-switch" aria-label="Worksheet display"><button id="show-parameters" aria-pressed="true">Parameters</button><button id="show-chart" aria-pressed="false">Chart</button></div></div>
+        <div id="pack-library" hidden><button type="button" id="choose-pack">Choose battery from library ›</button></div>
+        <div id="sheet-figure" hidden></div>
+        <div id="row-viewport"><table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Unit</th></tr></thead><tbody id="rows"></tbody></table></div>
+        <div id="message" role="status"></div>
+        <div class="pager" id="sheet-pager"><span id="row-range"></span><button id="prev-rows" aria-label="Previous parameters">‹</button><button id="next-rows" aria-label="Next parameters">›</button></div>
+      </section>
+      <aside id="inspector" aria-label="Parameter relationships"></aside>
+    </div>
+  </section>
+  <section id="view-library" class="dashboard-view" hidden aria-label="Component library"><div id="component-library"></div></section>
+  <section id="view-comparison" class="dashboard-view" hidden aria-labelledby="comparison-title">
+    <div class="title"><h1 id="comparison-title">Build comparison</h1></div>
+    <div id="comparison-empty"><h2>Save your first build</h2><p>Use it as a baseline to compare changes in your worksheet.</p><button id="first-save">Save build</button></div>
+    <div id="comparison" hidden>
+      <div class="build-controls"><label>Baseline <select id="baseline"></select></label><label>Compare with <select id="candidate"></select></label><button type="button" id="load-build">Load baseline</button></div>
+      <label class="comparison-mode">Compare <select id="comparison-kind"><option value="outcomes">Hover estimates</option><option value="inputs">Changed inputs</option><option value="checks">Requirement margins</option><option value="parts">Selected components</option></select></label>
+      <div id="comparison-results"></div>
+      <div id="comparison-pager" class="pager" hidden><span aria-live="polite"></span><button aria-label="Previous comparison rows">‹</button><button aria-label="Next comparison rows">›</button></div>
+    </div>
+  </section>
 </main>
-</body></html>
-
-
+<div id="announcement" role="status"></div>
+<dialog id="save-dialog" aria-labelledby="save-heading"><form id="save-build"><h2 id="save-heading">Save build</h2><p>Keep a named copy of this worksheet and its components in this browser.</p><label>Build name <input id="build-name" maxlength="60" required autocomplete="off"></label><p id="build-status" role="status"></p><div class="action-row"><button type="button" id="cancel-save">Cancel</button><button type="submit" class="primary">Save build</button></div></form></dialog>
+<dialog id="notes-dialog" aria-labelledby="notes-heading"><div class="dialog-bar"><h2 id="notes-heading">Model notes &amp; sources</h2><button id="close-notes">Done</button></div><div class="notes-copy">
+  <p>This example describes steady, level hover in still air with equal, nonoverlapping rotors. The required thrust ratio defines a second static operating point for electrical checks. All starting values are example assumptions except the cited propeller coefficients.</p>
+  <p>Use matched static thrust and power coefficients for your propeller and speed range. Motor parameters use a consistent equivalent DC convention. The model assumes nominal pack voltage and constant ESC efficiency. Forward flight, thermal limits, propeller strength, interference and battery sag need separate models or measurements.</p>
+  <ul id="refs"></ul>
+</div></dialog>
+<dialog id="parameter-dialog" aria-labelledby="parameter-name"><div class="dialog-bar"><span>Parameter details</span><button type="button" id="close-details">Done</button></div><div id="dialog-content"></div></dialog>
+</body>
+</html>
