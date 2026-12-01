@@ -28,6 +28,26 @@ const frameTypes={
   fork:{name:'Twin-spar fork',path:'Motor yoke → two angled spars → two root retainers → hub plates',
     link:'https://www.aos-rc.com/designs/aos-7-evo',ref:'AOS 7 EVO',section:'I = b h³ / 12 for each spar'}
 };
+function equipmentBay(b,armHeight){
+  const locations={},occupied=[];
+  // Low-current avionics share the protected space above the arm roots. Stack only
+  // where horizontal footprints overlap, leaving room for isolators and connectors.
+  const stations={'Power distribution':[0,0],'Flight controller':[0,0],
+    Receiver:[-.29,.18],'Video transmitter':[-.28,-.16],'Voltage regulator':[.27,-.18],
+    'Companion computer':[0,0],Telemetry:[-.25,.14],Accessory:[.27,.17]};
+  let ceiling=Math.max(14,armHeight+4);
+  for(const [role,[fx,fy]] of Object.entries(stations)){
+    const part=b.parts?.[role];if(!part)continue;
+    const [l,w,h]=part.size,x=fx*b.deck,y=fy*b.breadth;
+    let seat=armHeight+3;
+    for(const other of occupied){
+      if(Math.abs(x-other.x)<(l+other.l)/2+2 && Math.abs(y-other.y)<(w+other.w)/2+2)seat=Math.max(seat,other.top+3);
+    }
+    locations[role]=[x,y,seat];occupied.push({x,y,l,w,top:seat+h});
+    ceiling=Math.max(ceiling,seat+h+2);
+  }
+  return {locations,ceiling};
+}
 function frameGeometry(b){
   const {count,span,layout,deck,breadth,family}=b;
   const ring=Array.from({length:count},(_,i)=>{
@@ -53,7 +73,13 @@ function frameGeometry(b){
     }
   }
   const height=family==='tube'?b.outer:b.armHeight;
-  return {axes,members,height,top:Math.max(14,height+4)+b.thickness,seat:height+2};
+  const bay=equipmentBay(b,height);
+  const cage=['camera','freestyle','cine'].includes(b.buildType);
+  const payload=b.parts?.Payload;
+  const noseCamera=cage && payload && payload.size[1]<=b.breadth*.74 && payload.size[0]<=b.deck*.45;
+  const cheekGap=noseCamera?payload.size[1]+1.5:b.breadth*.48;
+  const cheekHeight=noseCamera?payload.size[2]*.90+2:b.breadth*.28;
+  return {axes,members,height,top:bay.ceiling+b.thickness,seat:height+2,bay:bay.locations,cage,noseCamera,cheekGap,cheekHeight};
 }
 function frameResponse(b,geometry){
   const {height,members}=geometry;
@@ -99,11 +125,33 @@ function frameMeshes(b,g){
   }
   function deckPlate(name,z){
     const l=b.deck/2,w=b.breadth/2,c=Math.min(l,w)*.23;
-    slab(name,'frame',[[-l+c,-w],[l-c,-w],[l,-w+c],[l,w-c],[l-c,w],[-l+c,w],[-l,w-c],[-l,-w+c]],z,b.thickness);
+    const outline=[[-l+c,-w],[l-c,-w],[l,-w+c],[l,w-c],[l-c,w],[-l+c,w],[-l,w-c],[-l,-w+c]];
+    // Perimeter and through-slot walls, with planar strips spanning the solid material.
+    const slots=[-.44,.44].flatMap(x=>[-.68,.68].map(y=>[l*x-l*.14,l*x+l*.14,w*y-w*.065,w*y+w*.065]));
+    const xs=[...new Set([-l,-l+c,l-c,l,...slots.flatMap(s=>s.slice(0,2))])].sort((a,d)=>a-d);
+    const vertices=[],faces=[],height=b.thickness;
+    function polygon(pts){const start=vertices.length;vertices.push(...pts);faces.push(pts.map((_,i)=>start+i));}
+    function wall(loop){loop.forEach(([x,y],i)=>{const [u,v]=loop[(i+1)%loop.length];polygon([[x,y,z],[u,v,z],[u,v,z+height],[x,y,z+height]]);});}
+    wall(outline);
+    for(const [a,d,lo,hi] of slots)wall([[a,lo],[a,hi],[d,hi],[d,lo]]);
+    const half=x=>w-Math.max(0,Math.abs(x)-(l-c));
+    for(let i=1;i<xs.length;i++){
+      const a=xs[i-1],d=xs[i],mid=(a+d)/2;
+      const cuts=slots.filter(s=>s[0]<mid&&s[1]>mid).sort((u,v)=>u[2]-v[2]);
+      let lowA=-half(a),lowD=-half(d);
+      for(const cut of [...cuts,null]){
+        const xy=[[a,lowA],[d,lowD],[d,cut?cut[2]:half(d)],[a,cut?cut[2]:half(a)]];
+        polygon(xy.map(p=>[...p,z+height]));polygon(xy.reverse().map(p=>[...p,z]));
+        if(cut)lowA=lowD=cut[3];
+      }
+    }
+    meshes.push({name,material:'frame',vertices,faces});
   }
   deckPlate('Lower hub plate',-b.thickness);deckPlate('Upper hub plate',g.top-b.thickness);
   for(const x of [-b.deck*.35,b.deck*.35])for(const y of [-b.breadth*.34,b.breadth*.34]){
-    disk('Deck standoff','metal',x,y,0,Math.min(3,b.breadth*.06),g.top-b.thickness);
+    disk('Deck standoff','joint',x,y,0,Math.min(3,b.breadth*.06),g.top-b.thickness);
+    disk('Deck screw head','metal',x,y,g.top,Math.min(2.3,b.breadth*.05),.65);
+    disk('Hex socket','socket',x,y,g.top+.65,Math.min(1,b.breadth*.024),.04);
   }
   for(const m of g.members){
     const {root,tip,length}=m, ux=(tip[0]-root[0])/(length||1),uy=(tip[1]-root[1])/(length||1);
@@ -129,10 +177,10 @@ function frameMeshes(b,g){
       bar('Motor bridge',mat,rails[0].tip,rails[1].tip,b.arm*2,0,b.armHeight);
     }
   }
-  if(['camera','freestyle','cine'].includes(b.buildType)){
+  if(g.cage){
     for(const side of [-1,1]){
-      const y=side*b.breadth*.24;
-      bar('Camera cheek','joint',[b.deck*.24,y],[b.deck*.53,y],2.5,g.top,b.breadth*.28);
+      const y=side*(g.cheekGap/2+1.25);
+      bar('Camera cheek','joint',[b.deck*.26,y],[b.deck*.51,y],2.5,g.top,g.cheekHeight);
     }
   }
   if(b.buildType==='cine'){

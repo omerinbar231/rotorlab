@@ -49,7 +49,7 @@
     const base=sizes[p?.name]||estimatedVariants[p?.name]||(!p&&compactFrame&&small[c])||schematic[c];
     const size=['length','width','height'].map((k,i)=>e[k]??base[i]);
     if(c==='Motor')size[1]=size[0];
-    return {size,offset:['x','y','z'].map(k=>e[k]??0)};
+    return {size,name:p?.name,offset:['x','y','z'].map(k=>e[k]??0)};
   }
   function scene(){
     const g=current(),spec=frameSpecs[partFor('Frame')?.name], prop=partFor('Propeller');
@@ -82,6 +82,14 @@
     $('studio-scale').textContent=number(b.span,1)+' mm span  ·  '+number(b.diam,1)+' mm prop';
     $('studio-explode').hidden=b.study;
     if(b.study)mechanicalReadings(b);
+    const mount=$('component-mount');
+    if(mount){
+      const loc={Battery:'Strapped to the upper deck',Motor:'On each motor shoe',ESC:'On a saddle along each arm',
+        Payload:frameGeometry(b).noseCamera?'Between the front camera plates':'Suspended below the lower deck',
+        GNSS:'On the rear mast',Antenna:'On the rear bracket',Sensor:'Below the nose',Mount:'Under the payload',
+        Connector:'At the rear deck edge','Landing gear':'Under the lower deck'};
+      mount.textContent='Default mount · '+(loc[category]||'On spacers inside the electronics bay');
+    }
     viewer.update(b);
   }
   function element(tag,text,className){
@@ -299,7 +307,7 @@
       const actions=element('div',null,'studio-controls'),reset=element('button','Restore default geometry');
       reset.onclick=()=>{const envelopes={...current().envelopes};delete envelopes[keyFor(category)];setGeometry('envelopes',envelopes);render();};
       actions.append(reset);fields.append(actions);
-      caption('Mounting positions are illustrative. Catalog parts share the selection used in the sizing workbook.');
+      caption('').id='component-mount';
     }
   }
   function render(){

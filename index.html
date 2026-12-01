@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#183440"><title>Rotorlab · Design workbook</title>
   <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="visuals.css"><link rel="stylesheet" href="library.css"><link rel="stylesheet" href="physical.css">
-  <script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="catalog-power.js"></script><script defer src="catalog-airframe.js"></script><script defer src="catalog-accessories.js"></script><script defer src="compatibility.js"></script><script defer src="app.js"></script><script defer src="library.js"></script><script defer src="frames.js"></script><script defer src="aircraft-view.js"></script><script defer src="physical.js"></script>
+  <script defer src="model.js"></script><script defer src="visuals.js"></script><script defer src="catalog-power.js"></script><script defer src="catalog-airframe.js"></script><script defer src="catalog-accessories.js"></script><script defer src="compatibility.js"></script><script defer src="app.js"></script><script defer src="library.js"></script><script defer src="frames.js"></script><script defer src="assembly.js"></script><script defer src="aircraft-raster.js"></script><script defer src="aircraft-view.js"></script><script defer src="physical.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -39,8 +39,8 @@
   <section id="view-physical" class="dashboard-view" hidden aria-label="3D Studio">
     <div class="studio-stage">
       <div class="studio-banner"><div><small>Assembly view</small><h1 id="aircraft-title">Quadcopter</h1></div><div class="studio-view-tools"><button id="studio-explode" aria-pressed="false" title="Separate onboard components vertically">Explode</button><select id="studio-camera" aria-label="Camera angle"><option>Orbit</option><option>Top</option><option>Front</option></select></div></div>
-      <canvas tabindex="0" id="aircraft" aria-label="3D drone assembly. Drag or use arrow keys to rotate."></canvas>
-      <div class="stage-bottom"><div><strong id="studio-scale"></strong><small>Drag to orbit</small></div><div class="camera-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-camera">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button></div></div>
+      <canvas tabindex="0" id="aircraft" aria-label="3D drone assembly. Drag or use arrow keys to orbit. Shift-drag to pan. Scroll or pinch to zoom."></canvas>
+      <div class="stage-bottom"><div><strong id="studio-scale"></strong><small title="Shift-drag to pan. Double-click to fit the assembly.">Drag to orbit · scroll or pinch to zoom</small></div><div class="camera-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-camera">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button></div></div>
     </div>
     <section class="studio-book" aria-label="Physical workbook">
       <h2>Physical workbook</h2>
