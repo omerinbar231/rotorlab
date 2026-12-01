@@ -34,13 +34,22 @@ const catalogMobile = matchMedia('(max-width: 850px), (max-height: 510px)');
 let catalogPage = 0;
 let catalogPageSize = 5;
 let highlightedPart;
-const categoryNames = [...new Set(catalogParts.map(p=>p.category))];
+const componentGroups={
+  Frame:['Frame','Mount'],Motor:['Motor'],Propeller:['Propeller'],ESC:['ESC'],Battery:['Battery'],
+  'Power distribution':['Power distribution','Voltage regulator','Connector'],
+  'Flight control':['Flight controller','Companion computer'],'Radio link':['Receiver','Telemetry','Antenna'],
+  Navigation:['GNSS'],'Sensors & peripherals':['Sensor','Accessory'],'Payload & video':['Payload','Video transmitter'],
+  'Landing gear':['Landing gear']
+};
+const categoryNames=Object.keys(componentGroups);
+const groupFor=role=>categoryNames.find(group=>componentGroups[group].includes(role));
+const inCatalogGroup=p=>!categoryFilter.value || componentGroups[categoryFilter.value]?.includes(p.category);
 categoryFilter.add(new Option('All categories',''));
 categoryNames.forEach(name=>categoryFilter.add(new Option(name,name)));
 function updateVendorFilter(){
   const previous = vendorFilter.value;
   vendorFilter.replaceChildren(new Option('All vendors',''));
-  const eligible = catalogParts.filter(p=>!categoryFilter.value || p.category===categoryFilter.value);
+  const eligible = catalogParts.filter(inCatalogGroup);
   const vendors = [...new Set(eligible.map(p=>p.vendor))].sort();
   vendors.forEach(name=>vendorFilter.add(new Option(name,name)));
   if(vendors.includes(previous)) vendorFilter.value=previous;
@@ -48,7 +57,7 @@ function updateVendorFilter(){
 function installedName(category){return inputs._parts?.[category];}
 function catalogMatches(){
   const query=componentSearch.value.trim().toLowerCase();
-  return catalogParts.filter(p=>(!categoryFilter.value || categoryFilter.value===p.category)
+  return catalogParts.filter(p=>inCatalogGroup(p)
     && (!vendorFilter.value || vendorFilter.value===p.vendor)
     && ($('catalog-installed').getAttribute('aria-pressed')==='false' || installedName(p.category)===p.name)
     && (p.vendor+' '+p.name+' '+p.category+' '+p.specs).toLowerCase().includes(query));
@@ -274,7 +283,7 @@ vendorFilter.onchange=componentSearch.oninput=resetCatalog;
 catalogMobile.addEventListener('change',()=>{if(catalogDialog.open)catalogDialog.close();drawCatalog();});
 document.addEventListener('rotorlab:view',event=>{
   if(event.detail.view==='library' && event.detail.category){
-    categoryFilter.value=event.detail.category;
+    categoryFilter.value=groupFor(event.detail.category)||event.detail.category;
     $('catalog-installed').setAttribute('aria-pressed','false');
     vendorFilter.value='';componentSearch.value='';
     updateVendorFilter();resetCatalog();

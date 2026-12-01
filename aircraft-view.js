@@ -17,16 +17,7 @@ function aircraftPreview(canvas, onOrbit) {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     const {span,count,diam,layout,deck,breadth,arm,thickness,gear,blades,parts,focus}=build;
     const ca=Math.cos(yaw),sa=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-    const centers=Array.from({length:count},(_,i)=>{
-      const a=tau*i/count+(layout==='Plus'?0:Math.PI/count);
-      let x=Math.cos(a),y=Math.sin(a);
-      if(layout==='Squashed X')x*=.74;
-      if(layout==='Stretched X')x*=1.36;
-      if(layout==='Deadcat')y*=x>0?1.4:.78;
-      return [x,y];
-    });
-    const distance=Math.max(...centers.flatMap(([x,y])=>centers.map(([u,v])=>Math.hypot(u-x,v-y))));
-    const axes=centers.map(p=>p.map(n=>n*span/distance));
+    const geometry=frameGeometry(build),axes=geometry.axes;
     const fixedParts=['Motor','ESC','Landing gear'];
     const stack=Object.entries(parts).filter(([c])=>!fixedParts.includes(c));
     let tier=0;
@@ -105,9 +96,19 @@ function aircraftPreview(canvas, onOrbit) {
     const frame=({'Aluminium':metal,'Nylon':['#ccddd3','#a3b9ac','#71897f']})[build.material]||carbon;
     const accent=['#56b8aa','#3a9485','#28796e'];
     const tint=(category,normal)=>focus===category?accent:normal;
-    const chassis=tint('Frame',frame), top=thickness*2+12;
+    const chassis=tint('Frame',frame), top=geometry.top;
+    const finishes={frame:chassis,metal,frontRail:['#bc5946','#9d4738','#783b30'],backRail:['#ccd5cc','#a2b3a6','#829387'],guard:['#71ada0','#509182','#367364'],joint:['#718783','#526762','#394d4b']};
+    for(const mesh of frameMeshes(build,geometry)){
+      for(const side of mesh.faces){
+        const points=side.map(i=>mesh.vertices[i]),p=points.map(project);
+        const area=p.reduce((sum,[x,y],i)=>{const [u,v]=p[(i+1)%p.length];return sum+x*v-y*u;},0);
+        if(area<=0)continue;
+        const z=points[0][2],flat=points.every(v=>Math.abs(v[2]-z)<.0001);
+        face(points,finishes[mesh.material][flat?0:points[1][1]>points[0][1]?1:2]);
+      }
+    }
     const leg=parts['Landing gear'];
-    for(const sign of [-1,1]){
+    for(const sign of build.study||build.buildType==='utility'?[]:[-1,1]){
       const length=leg?leg.size[0]:deck*.83, y=sign*breadth*.43;
       const height=leg?leg.size[2]:gear, width=leg?leg.size[1]:Math.max(3,arm*.25);
       if(height>0){
@@ -116,13 +117,8 @@ function aircraftPreview(canvas, onOrbit) {
       }
     }
     for(const [i,[x,y]] of axes.entries()){
-      const fraction=.17;
-      for(let j=0;j<5;j++){
-        const a=fraction+(1-fraction)*j/5,b=fraction+(1-fraction)*(j+1)/5;
-        beam(x*a,y*a,x*b,y*b,arm,0,thickness,chassis);
-      }
-      const [md,,mh]=parts.Motor.size,r=md/2,z=thickness;
-      circle(x,y,Math.max(arm*.56,r*.94),0,z,chassis);
+      if(build.study)continue;
+      const [md,,mh]=parts.Motor.size,r=md/2,z=geometry.seat;
       circle(x,y,r,z,z+mh*.2,tint('Motor',metal));
       circle(x,y,r*.91,z+mh*.2,z+mh*.45,copper);
       circle(x,y,r,z+mh*.45,z+mh*.89,tint('Motor',black));
@@ -140,11 +136,6 @@ function aircraftPreview(canvas, onOrbit) {
       }
       circle(x,y,r*.32,bladeZ+bladeH,bladeZ+bladeH+2,metal,12);
     }
-    plate(0,0,deck,breadth,breadth*.16,0,thickness,chassis);
-    for(const x of [-deck*.37,deck*.37])for(const y of [-breadth*.36,breadth*.36]){
-      circle(x,y,Math.min(4,breadth*.06),thickness,top,metal,12);
-    }
-    plate(0,0,deck*.95,breadth,breadth*.16,top-thickness,top,chassis);
     const positions={'Battery':[-deck*.16,0,top],'Flight controller':[deck*.25,0,thickness],
       'Payload':[deck*.36,0,0],'GNSS':[deck*.35,0,top+10],'Receiver':[0,breadth*.36,top],
       'Sensor':[deck*.48,0,top],'Antenna':[-deck*.45,0,top],'Mount':[deck*.39,0,0],
@@ -159,7 +150,7 @@ function aircraftPreview(canvas, onOrbit) {
     if(focus==='Frame')pin=project([deck*.32,breadth*.45,top]);
     if(focus==='Landing gear' && leg)pin=project([0,breadth*.43,-leg.size[2]]);
     for(const [category,base] of Object.entries(positions)){
-      const p=parts[category];if(!p)continue;
+      const p=parts[category];if(!p||build.study)continue;
       const [l,b,hp]=p.size,[ox,oy,oz]=p.offset;
       const x=base[0]+ox,y=base[1]+oy,z=base[2]+oz+(lift[category]||0)-(category==='Payload'||category==='Mount'?hp:0);
       const colors=tint(category,category==='Battery'?gold:category==='Payload'?metal:teal);
@@ -184,6 +175,25 @@ function aircraftPreview(canvas, onOrbit) {
     }
     faces.sort((a,b)=>a.depth-b.depth);
     for(const f of faces){path(f.p);ctx.fillStyle=f.color;ctx.fill();ctx.strokeStyle=f.color;ctx.lineWidth=.45;ctx.stroke();}
+    if(build.study && !build.response.error){
+      const {member,L,force,inertia,delta}=build.response;
+      const gain=build.amplification;
+      const z=geometry.height/2;
+      for(const m of geometry.members.filter(v=>v.index===member.index)){
+        const curve=Array.from({length:25},(_,j)=>{
+          const t=j/24,x=t*m.length,deflection=force*x*x*(3*m.length-x)/(6*build.modulus*1000*inertia);
+          return project([m.root[0]+(m.tip[0]-m.root[0])*t,m.root[1]+(m.tip[1]-m.root[1])*t,z+gain*deflection]);
+        });
+        ctx.strokeStyle='#bc5916';ctx.lineWidth=2.7;path(curve,false);ctx.stroke();
+        const p=project([...m.root,z]);ctx.fillStyle='#693a20';ctx.fillRect(p[0]-3,p[1]-3,6,6);
+      }
+      const start=project([...member.tip,z]),end=project([...member.tip,z+L*.24]);
+      ctx.strokeStyle='#127b76';ctx.fillStyle='#127b76';ctx.lineWidth=2.8;
+      path([start,end],false);ctx.stroke();
+      if(Math.hypot(start[0]-end[0],start[1]-end[1])>5){
+        path([[end[0],end[1]-3],[end[0]-5,end[1]+6],[end[0]+5,end[1]+6]]);ctx.fill();
+      }else{ctx.beginPath();ctx.arc(end[0],end[1],4,0,tau);ctx.fill();}
+    }
     if(pin && pin[0]>20 && pin[0]<w-20 && pin[1]>35 && pin[1]<h-25){
       const [x,y]=pin,end=Math.min(w-68,x+32);
       ctx.strokeStyle='#176b61';ctx.lineWidth=1.4;path([[x,y],[end,y-26],[end+12,y-26]],false);ctx.stroke();

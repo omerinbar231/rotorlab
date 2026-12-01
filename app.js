@@ -133,7 +133,7 @@ function applyComponent(category,name,updates={}){
   if(name)parts[category]=name;
   else delete parts[category];
   if(category==='Frame' && inputs._parts?.Frame!==name && inputs._physical){
-    const {span,layout,deck,breadth,arm,thickness,gear,...rest}=inputs._physical;inputs._physical=rest;
+    const {span,layout,deck,breadth,arm,thickness,gear,family,outer,wall,spread,armHeight,buildType,sparWidth,sparHeight,railWidth,railHeight,railGap,guardGap,guardHeight,...rest}=inputs._physical;inputs._physical=rest;
   }
   if(category==='Propeller' && inputs._parts?.Propeller!==name && inputs._physical){
     const {blades,...rest}=inputs._physical;inputs._physical=rest;

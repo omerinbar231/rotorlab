@@ -44,7 +44,9 @@
     const estimatedVariants={'1505 · 3600 KV':[21,21,14],'X650 single landing leg':[155,9,85],
       '30° antenna mount':[16,16,24],'VL53L1X distance carrier':[18,13,4],
       'SF11/C altimeter':[50,40,25],'XT60 male/female pair (PRT-10474)':[32,16,8]};
-    const base=sizes[p?.name]||estimatedVariants[p?.name]||schematic[c];
+    const small={Motor:[20,20,15],Battery:[62,30,21],ESC:[22,12,5],'Flight controller':[25,25,5],Payload:[20,18,15]};
+    const compactFrame=['freestyle','camera','cine'].includes(current().buildType);
+    const base=sizes[p?.name]||estimatedVariants[p?.name]||(!p&&compactFrame&&small[c])||schematic[c];
     const size=['length','width','height'].map((k,i)=>e[k]??base[i]);
     if(c==='Motor')size[1]=size[0];
     return {size,offset:['x','y','z'].map(k=>e[k]??0)};
@@ -56,16 +58,30 @@
     for(const c of Object.keys(schematic)){
       if(partFor(c)||['Battery','Motor','ESC','Flight controller'].includes(c)||(c==='Payload'&&inputs.load>0))parts[c]=envelope(c);
     }
-    return {count:inputs.count,diam:inputs.diam*25.4,blades:g.blades??(prop?.vendor==='Gemfan'?3:2),
-      span,layout:g.layout??spec?.[1]??'X',material:g.material??materials[0],
-      deck:g.deck??Math.round(span*.33),breadth:g.breadth??Math.round(span*.18),
-      arm:g.arm??Math.max(4,Math.round(span*.044)),thickness:g.thickness??(spec?.[0]===321?6:4),
+    const isX500=spec?.[0]===500;
+    const family=Object.hasOwn(frameTypes,g.family)?g.family:isX500?'tube':'plate';
+    const material=g.material??materials[0];
+    const catalogDeck=isX500 && family==='tube';
+    const data={family,buildType:g.buildType,guardGap:g.guardGap??3.05,guardHeight:g.guardHeight??15,railGap:g.railGap??17,thrust:values.thrust,study:tab==='mechanics',
+      armHeight:family==='lattice'?(g.railHeight??13):family==='fork'?(g.sparHeight??6):(g.armHeight??g.thickness??(spec?.[0]===321?6:5)),
+      outer:g.outer??16,wall:g.wall??1.5,spread:g.spread??Math.min(40,span*.09),
+      modulus:g.modulus??({'Carbon composite':55,Aluminium:69,Nylon:2}[material]??55),
+      count:inputs.count,diam:inputs.diam*25.4,blades:g.blades??(prop?.vendor==='Gemfan'?3:2),
+      span,layout:g.layout??spec?.[1]??'X',material,
+      deck:g.deck??(catalogDeck?144:Math.round(span*.33)),breadth:g.breadth??(catalogDeck?144:Math.round(span*.18)),
+      arm:family==='lattice'?(g.railWidth??4):family==='fork'?(g.sparWidth??9):(g.arm??Math.max(4,Math.round(span*.044))),thickness:g.thickness??(catalogDeck?2:3),
       gear:g.gear??Math.round(span*.10),parts,exploded,focus:tab==='components'?category:''};
+    data.response=frameResponse(data,frameGeometry(data));
+    const r=data.response;
+    data.amplification=r.error||!r.delta?1:Math.min(g.bendScale??25,.22*r.L/r.delta);
+    return data;
   }
   function draw(){
     const b=scene(),name=({2:'Bicopter',3:'Tricopter',4:'Quadcopter',6:'Hexacopter',8:'Octocopter'})[b.count]||b.count+'-rotor aircraft';
-    $('aircraft-title').textContent=name+' · '+b.layout;
+    $('aircraft-title').textContent=tab==='mechanics'?frameTypes[b.family].name:name+' · '+b.layout;
     $('studio-scale').textContent=number(b.span,1)+' mm span  ·  '+number(b.diam,1)+' mm prop';
+    $('studio-explode').hidden=b.study;
+    if(b.study)mechanicalReadings(b);
     viewer.update(b);
   }
   function element(tag,text,className){
@@ -97,35 +113,153 @@
   function shared(id,value){
     inputs[id]=value;values=calculate(inputs);persistWorksheet();renderSheet();summary();accents();inspect();compareBuilds();
   }
+  function framePicker(b){
+    const wrap=element('div',null,'frame-options');
+    for(const [id,type] of Object.entries(frameTypes)){
+      const button=element('button');button.setAttribute('aria-pressed',String(id===b.family));
+      const shapes={lattice:'<path d="M9 22l38-14 3 12-38 14z M15 24l5 4 2-7zm11-4 5 5 2-8zm12-5 5 5 2-8z" fill-rule="evenodd"/>',plate:'<path d="M12 25L45 12l3 6-33 13z"/>',
+        tube:'<path d="M12 24l30-12 4 8-30 12z"/><ellipse cx="44" cy="16" rx="4.5" ry="5.5" fill="white" stroke="currentColor" stroke-width="2"/>',
+        fork:'<path d="M10 17l37-6 1 4-34 6zm5 12 31-17 2 3-31 19z"/>'};
+      button.innerHTML='<svg aria-hidden="true" viewBox="0 0 58 40"><g fill="currentColor">'+shapes[id]+'</g></svg>';
+      button.append(element('span',type.name));button.onclick=()=>{setGeometry('family',id);viewer.fit();render();};
+      wrap.append(button);
+    }
+    fields.append(wrap);
+  }
+  function sectionControls(b){
+    const grid=section(frameTypes[b.family].name+' section · mm');
+    const dimensions=b.family==='lattice'?[['railWidth','arm','Side rail width'],['railHeight','armHeight','Side rail height'],['railGap','railGap','Rail centre spacing']]:b.family==='tube'?[['outer','outer','Outside diameter'],['wall','wall','Wall thickness']]:
+      b.family==='fork'?[['sparWidth','arm','Single spar width'],['sparHeight','armHeight','Spar thickness'],['spread','spread','Root centre spacing']]:
+      [['arm','arm','Arm width'],['armHeight','armHeight','Arm thickness']];
+    for(const [key,field,label] of dimensions){
+      numeric(grid,label,b[field],.1,1000,v=>setGeometry(key,v));
+      if(key==='arm'||key==='spread')grid.lastChild.querySelector('input').dataset.inherit=key;
+    }
+  }
+  function reference(parent,text,url){
+    const a=element('a',text+' ↗');a.target='_blank';a.rel='noopener';a.href=url;parent.append(a);
+  }
+  function mechanics(){
+    const b=scene(),type=frameTypes[b.family];
+    framePicker(b);
+    const path=element('div',null,'load-path');
+    for(const item of type.path.split(' → '))path.append(element('span',item));
+    fields.append(path);
+    const outputs=element('div',null,'frame-readings');outputs.id='frame-readings';outputs.setAttribute('role','status');fields.append(outputs);
+    sectionControls(b);
+    const control=section('Material stiffness');
+    numeric(control,'Effective bending modulus (GPa)',b.modulus,.01,600,v=>setGeometry('modulus',v));
+    select(control,'Display bending at',[1,10,25,100].map(v=>[v,v+'×']),current().bendScale??25,v=>{setGeometry('bendScale',Number(v));draw();});
+    const details=element('details',null,'mechanics-notes');
+    details.append(element('summary','Frame parts, equations & sources'));
+    const n=b.count,fork=b.family==='fork';
+    const bom=b.family==='lattice'?n+' ribbed arms (two side rails and six diagonal ribs per arm) and '+n+' motor bridges':b.family==='tube'?n+' hollow booms, '+n+' root collars, '+n+' motor saddles and '+n+' motor shoes':
+      fork?(2*n)+' flat spars, '+(2*n)+' retainers with fasteners and '+n+' motor yokes':
+      n+' flat arms, '+n+' retainers with fasteners and '+n+' motor shoes';
+    details.append(element('p','Assembly includes '+bom+', two hub plates and four standoffs.'));
+    if(b.buildType==='cine')details.append(element('p','Each motor carries a prop guard on three struts. The guard is excluded from the arm stiffness estimate.'));
+    if(b.buildType==='utility')details.append(element('p','Two skids and four landing struts support the aircraft on the ground. The hover calculation leaves them unloaded.'));
+    if(['camera','freestyle','cine'].includes(b.buildType))details.append(element('p','Two cheek plates support the camera at the nose.'));
+    details.append(element('p','Level hover supplies equal motor thrust. Each root is fixed to an ideal rigid hub. This calculation applies gross thrust at the motor and omits arm weight, local equipment weight, hub flex, joint slip and torsion.'));
+    if(b.family==='lattice')details.append(element('p','Each side rail carries half the motor force. The diagonal ribs are idealised as load distributors. Use an effective modulus for the moulded material.'));
+    if(fork)details.append(element('p','The centred yoke shares thrust equally between symmetric spars. Each spar bends out of plane with a moment-free tip.'));
+    details.append(element('p','F is the force on one member, L runs from the outer clamp edge to the motor axis, and h is the section depth. E is an editable assumed bending modulus. For composites, use a measured value for the layup and fibre direction.'));
+    details.append(element('p',type.section+' · M = F L · σ = M h / (2 I) · δ = F L³ / (3 E I). The orange curve follows y(x) = F x² (3L − x) / (6 E I).'));
+    details.append(element('p','The frame geometry is a Rotorlab concept. The manufacturer reference illustrates the construction method. The bend overlay is capped at 22% of free length for visibility. The displayed millimetres always give the calculated displacement.'));
+    reference(details,type.ref,type.link);
+    reference(details,'Beam equations · Purdue University','https://www.purdue.edu/freeform/me323/wp-content/uploads/sites/2/2021/03/HW7_Spring-5.pdf#page=6');
+    fields.append(details);
+  }
+  function mechanicalReadings(b){
+    const root=$('frame-readings');if(!root)return;
+    root.replaceChildren();const r=b.response;
+    if(r.error){root.append(element('p',r.error,'mechanics-alert'));$('studio-scale').textContent='Check frame geometry';return;}
+    $('studio-scale').textContent='Bend ×'+Number(b.amplification.toPrecision(3))+' · teal = thrust';
+    const label=b.family==='lattice'?'Load per rail':b.family==='fork'?'Load per spar':'Load per arm';
+    for(const [name,val,unit] of [[label,r.force,'N'],['Motor deflection',r.delta,'mm'],['Root moment per member',r.moment/1000,'N·m'],['Root bending stress',r.stress,'MPa']]){
+      const box=element('div');box.append(element('small',name),element('strong',Number(val.toPrecision(3))+' '+unit));root.append(box);
+    }
+    root.append(element('p','Longest free member '+number(r.L,1)+' mm · section I '+number(r.inertia,1)+' mm⁴.','study-length'));
+    if(r.slender<10||r.ratio>.1)root.append(element('p','Approximation limit. This member is short relative to its depth or bends by more than 10% of its length.','mechanics-alert'));
+  }
   function airframe(){
     const b=scene(),g=current(),frame=partFor('Frame');
+    const gallery=element('details',null,'build-gallery');gallery.open=!g.buildType;
+    gallery.append(element('summary',quadPresets[g.buildType]?.name||'Choose a quad build type'));
+    gallery.append(element('p','Applies four rotors, the shown prop size and a generic frame. Electronics and mass budgets carry over.','studio-caption'));
+    const cards=element('div',null,'build-cards');gallery.append(cards);fields.append(gallery);
+    for(const [key,preset] of Object.entries(quadPresets)){
+      const v=preset.geometry,guard=key==='cine',geo=frameGeometry({...v,count:4,spread:v.spread||20});
+      const extent=v.span*(guard?.69:.53);
+      const line=(a,d,width,colour)=>'<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+d[0]+'" y2="'+d[1]+'" stroke="'+colour+'" stroke-width="'+width+'"/>';
+      const strokes=geo.members.map(m=>line(m.root,m.tip,v.railWidth||v.sparWidth||v.arm||v.outer,key==='trainer'&&m.tip[0]>0?'#b65745':'#35534e')).join('');
+      const mounts=geo.axes.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="'+(guard?preset.diam*12.7+v.guardGap:v.span*.03)+'" fill="'+(guard?'none':'#648578')+'" stroke="#648578" stroke-width="'+(guard?3:1)+'"/>').join('');
+      const button=element('button');button.setAttribute('aria-pressed',String(g.buildType===key));button.setAttribute('aria-label',preset.name);
+      button.innerHTML='<svg aria-hidden="true" viewBox="'+[-extent,-extent,2*extent,2*extent].join(' ')+'">'+strokes+mounts+'<rect x="'+(-v.deck/2)+'" y="'+(-v.breadth/2)+'" width="'+v.deck+'" height="'+v.breadth+'" rx="5" fill="#38534e"/></svg>';
+      button.append(element('strong',preset.name),element('small',v.span+' mm · '+preset.diam+' in'));
+      button.onclick=()=>{
+        const prop=partFor('Propeller'),parts={...inputs._parts};delete parts.Frame;
+        if(prop && Math.abs(prop.inputs.diam-preset.diam)>.00001)delete parts.Propeller;
+        inputs={...inputs,count:4,diam:preset.diam,_parts:parts,_physical:{envelopes:current().envelopes,...v,buildType:key}};
+        values=calculate(inputs);persistWorksheet();renderSheet();summary();accents();inspect();compareBuilds();window.componentLibrary?.refresh();viewer.fit();render();
+      };
+      cards.append(button);
+    }
+    const preset=quadPresets[g.buildType];
+    if(preset){const desc=caption(preset.feature);reference(desc,preset.source,preset.url);}
+
+    fields.append(element('h3','Arm construction'));framePicker(b);
     const plan=section('Configuration');
     select(plan,'Frame layout',layouts,b.layout,v=>{setGeometry('layout',v);draw();});
     numeric(plan,'Rotor count',inputs.count,cells.count.min,cells.count.max,v=>shared('count',v),1);
     const dims=section('Airframe · mm');
-    for(const [key,label,min,max] of [['span','Motor-to-motor span',10,10000],['deck','Deck length',4,5000],['breadth','Deck width',4,5000],
-      ['arm','Arm width',1,500],['thickness','Plate thickness',.2,100]]){
-      numeric(dims,label,b[key],min,max,v=>{setGeometry(key,v);if(key==='span')syncInheritedFields();});
-    }
-    if(!partFor('Landing gear'))numeric(dims,'Landing height',b.gear,0,1500,v=>setGeometry('gear',v));
-    function syncInheritedFields(){
-      const updated=scene();
-      for(const [i,key] of ['span','deck','breadth','arm','thickness','gear'].entries()){
-        if(i && current()[key]===undefined && dims.children[i]){
-          const control=dims.children[i].querySelector('input');control.defaultValue=control.value=updated[key];
+    const geometryFields=[['span','Motor-to-motor span',10,10000],['deck','Deck length',4,5000],['breadth','Deck width',4,5000],['thickness','Deck plate thickness',.2,100]];
+    if(!partFor('Landing gear'))geometryFields.push(['gear','Landing height',0,1500]);
+    for(const [key,label,min,max] of geometryFields){
+      numeric(dims,label,b[key],min,max,v=>{
+        if(key==='thickness' && current().armHeight===undefined)setGeometry('armHeight',b.armHeight);
+        setGeometry(key,v);
+        if(key==='span'){
+          const updated=scene();
+          for(const [i,[field]] of geometryFields.entries()){
+            if(field!=='span' && current()[field]===undefined){
+              const control=dims.children[i].querySelector('input');control.defaultValue=control.value=updated[field];
+            }
+          }
+          for(const control of fields.querySelectorAll('[data-inherit]')){
+            const id=control.dataset.inherit;
+            if(current()[id]===undefined)control.defaultValue=control.value=updated[id];
+          }
         }
-      }
+      });
+    }
+    sectionControls(b);
+    if(b.buildType==='cine'){
+      const guard=section('Prop guards · mm');
+      numeric(guard,'Radial tip clearance',b.guardGap,.2,100,v=>setGeometry('guardGap',v));
+      numeric(guard,'Guard height',b.guardHeight,1,150,v=>setGeometry('guardHeight',v));
     }
     const finish=section('Structure & rotors');
-    select(finish,'Frame material',materials,b.material,v=>{setGeometry('material',v);draw();});
+    select(finish,'Frame material',materials,b.material,v=>{const {modulus,...rest}=current();inputs._physical=rest;setGeometry('material',v);draw();});
     numeric(finish,'Propeller diameter (in)',Number(inputs.diam.toFixed(5)),1,60,v=>shared('diam',v));
     numeric(finish,'Blades per rotor',b.blades,2,8,v=>setGeometry('blades',v),1);
-    caption(frame?frame.name+' · '+(g.span===undefined?'Catalog wheelbase.':'Custom wheelbase.'):'Generic frame with editable dimensions.');
-    caption('Rotor count and propeller diameter also update the sizing workbook. Material changes the finish. Enter measured mass in the workbook.');
+    if(frame)caption(frame.name+' · '+(g.span===undefined?'Catalog wheelbase.':'Custom wheelbase.'));
+    caption('Material sets the starting stiffness for Mechanics. Enter measured frame mass in the sizing workbook.');
   }
   function components(){
     const chooser=element('div',null,'studio-stack');fields.append(chooser);
-    select(chooser,'Component type',categoryNames,category,v=>{category=v;render();});
+    const group=groupFor(category),roles=componentGroups[group];
+    select(chooser,'Component category',categoryNames,group,v=>{
+      category=componentGroups[v].find(c=>partFor(c))||componentGroups[v][0];render();
+    });
+    if(roles.length>1){
+      const row=element('div',null,'role-picks');
+      for(const role of roles){
+        const btn=element('button',role+(partFor(role)?' ✓':''));
+        btn.setAttribute('aria-pressed',String(role===category));btn.onclick=()=>{category=role;render();};row.append(btn);
+      }
+      chooser.append(row);
+    }
     const options=catalogParts.filter(p=>p.category===category),part=partFor(category);
     select(chooser,'Installed component',[['','No catalog selection'],...options.map(p=>[p.name,p.vendor+' · '+p.name])],part?.name||'',v=>{
       const next=options.find(p=>p.name===v);
@@ -171,10 +305,12 @@
   function render(){
     fields.replaceChildren();
     $('geo-tab').setAttribute('aria-pressed',String(tab==='airframe'));$('parts-tab').setAttribute('aria-pressed',String(tab==='components'));
-    if(tab==='airframe')airframe();else components();draw();
+    $('mechanics-tab').setAttribute('aria-pressed',String(tab==='mechanics'));
+    if(tab==='airframe')airframe();else if(tab==='mechanics')mechanics();else components();draw();
   }
-  $('geo-tab').onclick=()=>{tab='airframe';render();};
-  $('parts-tab').onclick=()=>{tab='components';render();};
+  $('mechanics-tab').onclick=()=>{tab='mechanics';viewer.fit();render();};
+  $('geo-tab').onclick=()=>{tab='airframe';viewer.fit();render();};
+  $('parts-tab').onclick=()=>{tab='components';viewer.fit();render();};
   camera.onchange=()=>viewer.camera(camera.value);
   $('studio-explode').onclick=()=>{
     exploded=!exploded;$('studio-explode').setAttribute('aria-pressed',String(exploded));viewer.fit();draw();
