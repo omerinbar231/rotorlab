@@ -18,6 +18,7 @@ let stored=false;
 try{
   const saved=JSON.parse(localStorage.getItem(storageKey));
   inputs._parts=restoreParts(saved);
+  if(saved?._physical && typeof saved._physical==='object')inputs._physical=saved._physical;
   if(saved?._observations && typeof saved._observations==='object')inputs._observations=saved._observations;
   if(saved?._wiring && typeof saved._wiring==='object')inputs._wiring=saved._wiring;
   if(saved) for(const key of Object.keys(defaults)) if(valid(cells[key],saved[key])){inputs[key]=saved[key];stored=true;}
@@ -50,7 +51,7 @@ compact.addEventListener('change',()=>{if(!compact.matches && dialog.open)dialog
 function summary(){
   $('summary').innerHTML=['total','thrust','power','time'].map(id=>'<button type="button" data-cell="'+id+'"><span>'+cells[id].label+'</span><strong>'+number(values[id],2)+' <small>'+cells[id].unit+'</small></strong></button>').join('');
 }
-const dashboardViews=['workbook','library','comparison'];
+const dashboardViews=['workbook','physical','library','comparison'];
 function showView(view,category){
   if(!dashboardViews.includes(view))return;
   if(compact.matches)document.querySelector('main').scrollTop=0;
@@ -131,6 +132,12 @@ function applyComponent(category,name,updates={}){
   const parts={...inputs._parts};
   if(name)parts[category]=name;
   else delete parts[category];
+  if(category==='Frame' && inputs._parts?.Frame!==name && inputs._physical){
+    const {span,layout,deck,breadth,arm,thickness,gear,...rest}=inputs._physical;inputs._physical=rest;
+  }
+  if(category==='Propeller' && inputs._parts?.Propeller!==name && inputs._physical){
+    const {blades,...rest}=inputs._physical;inputs._physical=rest;
+  }
   inputs={...inputs,...updates,_parts:parts};values=calculate(inputs);
   persistWorksheet();renderSheet();summary();accents();inspect();compareBuilds();
   window.componentLibrary?.refresh();
@@ -414,7 +421,7 @@ $('load-build').onclick=()=>{
   const snapshot=library.get(key);
   const parts=selectedParts(snapshot._parts);
   const differentParts=Object.keys({...parts,...inputs._parts}).some(k=>parts[k]!==inputs._parts[k]);
-  if((differentParts || JSON.stringify(snapshot._observations||{})!==JSON.stringify(inputs._observations||{}) || JSON.stringify(snapshot._wiring||{})!==JSON.stringify(inputs._wiring||{}) || Object.keys(defaults).some(id=>inputs[id]!==snapshot[id])) && !confirm('Replace current worksheet values with this saved build?'))return;
+  if((differentParts || JSON.stringify(snapshot._physical||{})!==JSON.stringify(inputs._physical||{}) || JSON.stringify(snapshot._observations||{})!==JSON.stringify(inputs._observations||{}) || JSON.stringify(snapshot._wiring||{})!==JSON.stringify(inputs._wiring||{}) || Object.keys(defaults).some(id=>inputs[id]!==snapshot[id])) && !confirm('Replace current worksheet values with this saved build?'))return;
   inputs={...snapshot,_parts:parts};values=calculate(inputs);
   persistWorksheet();
   renderSheet();summary();accents();inspect();compareBuilds();
