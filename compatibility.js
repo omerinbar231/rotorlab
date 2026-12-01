@@ -7,12 +7,13 @@ const fitFacts = {
   'MN4012 · 340 KV':{series:[4,8]}, '1404 · 3800 KV':{series:[3,4]}, '1505 · 3600 KV':{series:[3,4]},
   'XRotor 8A':{series:[2,2],amps:8},'XRotor 10A':{series:[2,3],amps:10},
   'XRotor 20A':{series:[3,4],amps:20},'XRotor 40A':{series:[2,6],amps:40},
-  'Tribunus II 12-80A SBEC':{amps:80},
-  PM03D:{series:[2,6],amps:60,rails:[[5.2,3]]},PM06D:{series:[2,14],amps:70,rails:[[5.2,3]]},
+  'Tribunus II 12-80A SBEC':{amps:80,throttle:['PWM'],throttleSource:{name:'Tribunus II input specifications',url:'https://www.scorpionsystem.com/files/download/Tribunus%20II%20Instructions%20-%20220922.pdf'}},
+  PM03D:{monitor:'I²C',series:[2,6],amps:60,rails:[[5.2,3]]},PM06D:{monitor:'I²C',series:[2,14],amps:70,rails:[[5.2,3]]},
   'D24V22F5':{volts:[5.3,36],rails:[[5,null]]},
   'PDB-XT60 with connector':{rails:[[5,null],[12,null]]},
 
-  'F405 V4 flight controller':{rails:[[5,3],[4.5,1],[3.3,0.5]]},
+  'Pixhawk 6C, plastic case':{outputs:16,throttle:['PWM'],monitor:'Analog'},
+  'F405 V4 flight controller':{outputs:8,rails:[[5,3],[4.5,1],[3.3,0.5]]},
   'Micro M10 GPS, cased':{volts:[4.7,5.2]},'Micro M9N GPS, cased':{volts:[4.7,5.2]},
   'RP2 V2 Nano':{nominal:5},'SiK V3, 100 mW':{nominal:5},
   'SF11/C altimeter':{nominal:5},'Atlatl HV V2':{volts:[7,28],rf:'MMCX'},
@@ -26,12 +27,14 @@ const fitFacts = {
 const fitStates={conflict:['×','Mismatch'],pass:['✓','Match']};
 const fact=p=>fitFacts[p?.name]||{};
 const powerConsumers=['GNSS','Sensor','Receiver','Telemetry','Payload','Video transmitter','Companion computer','Accessory','Voltage regulator'];
+const throttleModes=['PWM','OneShot125','DShot150','DShot300','DShot600'];
 const measureFields={
+  usableOutputs:['Usable motor outputs','outputs'],signal:['Configured throttle protocol','',throttleModes],
   shaft:['Shaft diameter','mm'],bore:['Hub bore','mm'],
   bolt:['Motor bolt pattern','',['12×12','16×16','16×19','19×19','25×25']],
   packPlug:['Plug family','',['XT30','XT60','XT90','EC5']]
 };
-const fieldsBySlot={Frame:['bolt'],Motor:['shaft','bolt'],Propeller:['bore'],Battery:['packPlug'],'Power distribution':['packPlug']};
+const fieldsBySlot={'Flight controller':['usableOutputs','signal'],ESC:['signal'],Frame:['bolt'],Motor:['shaft','bolt'],Propeller:['bore'],Battery:['packPlug'],'Power distribution':['packPlug']};
 function buildParts(build,candidate){
   const parts=Object.fromEntries(catalogParts.filter(p=>build._parts?.[p.category]===p.name).map(p=>[p.category,p]));
   if(candidate)parts[candidate.category]=candidate;
@@ -63,6 +66,28 @@ function partFit(build,part){
     const s=battery.inputs.series;
     check(s>=range[0] && s<=range[1],device.category+' voltage',
       battery.name+' supplies '+s+'S LiPo. '+device.name+' accepts '+range.join('–')+'S.',battery,device);
+  }
+  const fc=parts['Flight controller'],esc=parts.ESC;
+  if(fc && fact(fc).outputs && Number.isInteger(build.count)){
+    const hardware=fact(fc).outputs,entered=measurement(fc,'usableOutputs');
+    const configured=Number.isInteger(entered) && entered>=0 && entered<=hardware;
+    const count=configured?entered:hardware;
+    check(build.count<=count,'Motor outputs',build.count+' motors / '+count+(configured?' usable outputs in this build.':' physical outputs on '+fc.name+'. Enter the usable count if outputs are reserved.'),fc);
+  }
+  if(fc && esc){
+    const tx=measurement(fc,'signal'),rx=measurement(esc,'signal');
+    const txSet=throttleModes.includes(tx),rxSet=throttleModes.includes(rx);
+    const output=txSet?[tx]:fact(fc).throttle||[],input=rxSet?[rx]:fact(esc).throttle||[];
+    const shared=output.some(mode=>input.includes(mode));
+    // A shared mode proves a match. An incomplete capability list cannot prove a mismatch.
+    if(shared || (txSet && input.length && (rxSet || fact(esc).throttleSource))){
+      const refs=[fc,esc];
+      if(!rxSet && fact(esc).throttleSource)refs.push(fact(esc).throttleSource);
+      check(shared,'Throttle protocol',fc.name+' · '+output.join(' / ')+(txSet?' (configured)':' (documented)')+' → '+esc.name+' · '+input.join(' / ')+(rxSet?' (configured).':' (documented input).'),...refs);
+    }
+  }
+  if(fact(fc).monitor && fact(board).monitor){
+    check(fact(fc).monitor===fact(board).monitor,'Power monitor signal',board.name+' sends '+fact(board).monitor+' data. '+fc.name+' accepts '+fact(fc).monitor+' data at its POWER port.',board,fc);
   }
   const need=build._observations?.['@build']||{};
   const continuous=(p,demand,limit,label)=>{

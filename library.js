@@ -367,7 +367,7 @@ function measurementEditor(part){
   const keys=fieldsBySlot[part.category];
   if(!keys)return null;
   const saved=inputs._observations?.[part.name]||{};
-  const details=el('details'), summary=el('summary','Installation measurements');
+  const details=el('details'), summary=el('summary',part.category==='ESC'||part.category==='Flight controller'?'Signal setup':'Installation measurements');
   const form=el('form');form.className='fit-wiring';
   const key=el('select');key.setAttribute('aria-label','Measurement');
   for(const k of keys)key.add(new Option(measureFields[k][0]+(saved[k]!=null?' ✓':''),k));
@@ -381,6 +381,7 @@ function measurementEditor(part){
       for(const opt of choices)value.add(new Option(opt,opt));
     }else{
       value=el('input');value.type='number';value.min='0.001';value.step='any';value.placeholder='Unknown';
+      if(key.value==='usableOutputs'){value.min='0';value.max=String(fact(part).outputs);value.step='1';}
     }
     value.setAttribute('aria-label',name);value.value=saved[key.value]??'';label.append(value);
   }
