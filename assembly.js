@@ -83,7 +83,7 @@ function aircraftAssembly(b){
     positions[k]=p.map((v,i)=>v+part.offset[i]);
   }
   pins.Frame=[b.deck*.28,b.breadth*.38,top];
-  if(b.study)return {meshes,pins,geometry:g,mounts};
+  if(b.study)return {meshes,pins,geometry:g,mounts,stress:b.stress,limit:b.limit};
   role='Landing gear';
   const legs=b.parts[role];
   if(b.buildType!=='utility'){
@@ -115,7 +115,7 @@ function aircraftAssembly(b){
     const [el,ew,eh]=b.parts.ESC.size;
     const root=g.members.find(m=>m.index===i).root;
     const reach=Math.hypot(x-root[0],y-root[1]);
-    const station=Math.max(0,Math.min(reach*.50,Math.hypot(x,y)-r-el/2-2));
+    const station=escMountInset(b,g,i);
     const ex=x-c*station,ey=y-s*station;
     const mountWidth=Math.max(ew,b.family==='fork'?b.spread*station/(reach||1)+b.arm:b.family==='lattice'?b.railGap+b.arm:ew);
     box('ESC mounting saddle','soft',ex,ey,g.height,el*.78,mountWidth,1.1,dir);

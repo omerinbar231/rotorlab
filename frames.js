@@ -81,16 +81,48 @@ function frameGeometry(b){
   const cheekHeight=noseCamera?payload.size[2]*.90+2:b.breadth*.28;
   return {axes,members,height,top:bay.ceiling+b.thickness,seat:height+2,bay:bay.locations,cage,noseCamera,cheekGap,cheekHeight};
 }
+// Distance inward from the motor to its ESC saddle, measured on the radial centreline.
+function escMountInset(b,g,index){
+  const [x,y]=g.axes[index],root=g.members.find(m=>m.index===index).root;
+  const reach=Math.hypot(x-root[0],y-root[1]);
+  return Math.max(0,Math.min(reach/2,Math.hypot(x,y)-(b.parts.Motor.size[0]+b.parts.ESC.size[0])/2-2));
+}
+function bendingMoment(beam,x){
+  return beam.tipForce*(beam.length-x)-beam.escWeight*Math.max(0,beam.escStation-x);
+}
+// Integrated EI v'' = M, with displacement and slope zero at the clamp.
+function beamDisplacement(beam,x,EI){
+  function influence(a){
+    const u=Math.min(x,a),v=Math.max(x,a);
+    return u*u*(3*v-u)/(6*EI);
+  }
+  return beam.tipForce*influence(beam.length)-beam.escWeight*influence(beam.escStation);
+}
 function frameResponse(b,geometry){
-  const {height,members}=geometry;
-  const force=b.thrust/(['fork','lattice'].includes(b.family)?2:1);
-  const inertia=b.family==='tube'?Math.PI*(b.outer**4-(b.outer-2*b.wall)**4)/64:b.arm*height**3/12;
+  const {height,members,axes}=geometry;
   if(b.family==='tube' && b.wall*2>=b.outer)return {error:'Tube wall must be less than half the outer diameter.'};
-  if(members.some(m=>!m.valid))return {error:'Place each clamp anchor inside the deck and inboard of its motor. Check deck size, span and root spacing.'};
-  const member=members.reduce((a,m)=>m.length>a.length?m:a),L=member.length;
-  const moment=force*L,delta=force*L**3/(3*b.modulus*1000*inertia);
-  return {member,L,force,inertia,moment,delta,stress:moment*height/(2*inertia),
-    slender:L/height,ratio:delta/L};
+  if(!members.length||members.some(m=>!m.valid||!(m.length>0)))return {error:'Place each clamp anchor inside the deck and inboard of its motor. Check deck size, span and root spacing.'};
+  const inertia=b.family==='tube'?Math.PI*(b.outer**4-(b.outer-2*b.wall)**4)/64:b.arm*height**3/12;
+  const EI=b.modulus*1000*inertia;
+  const sharing=members.length/axes.length;
+  const tipForce=(b.thrust-b.rotatingWeight)/sharing,escWeight=b.escWeight/sharing;
+  if(![inertia,EI,height].every(v=>Number.isFinite(v)&&v>0)||![tipForce,escWeight].every(Number.isFinite))
+    return {error:'Check the section dimensions, stiffness and worksheet masses.'};
+  const beams=members.map(m=>{
+    const [x,y]=axes[m.index],r=Math.hypot(x,y);
+    const inset=escMountInset(b,geometry,m.index);
+    // Project the radial ESC station onto each rail centreline (including splayed forks).
+    const dx=(m.tip[0]-m.root[0])/m.length,dy=(m.tip[1]-m.root[1])/m.length;
+    const position=(x*(1-inset/r)-m.root[0])*dx+(y*(1-inset/r)-m.root[1])*dy;
+    return {...m,tipForce,escWeight,escStation:Math.max(0,Math.min(m.length,position))};
+  });
+  // For the workbook mass budget tipForce >= escWeight, so |M| peaks at the root.
+  const member=beams.reduce((a,m)=>bendingMoment(m,0)>bendingMoment(a,0)?m:a);
+  const L=member.length,moment=bendingMoment(member,0);
+  const delta=Math.max(...beams.map(m=>beamDisplacement(m,m.length,EI)));
+  return {member,beams,L,inertia,EI,moment,delta,stress:moment*height/(2*inertia),
+    force:tipForce-escWeight,slender:Math.min(...beams.map(m=>m.length/height)),
+    ratio:Math.max(...beams.map(m=>Math.abs(beamDisplacement(m,m.length,EI))/m.length))};
 }
 // Closed polygon meshes, shared by the studio and the Blender design review.
 function frameMeshes(b,g){
@@ -153,18 +185,35 @@ function frameMeshes(b,g){
     disk('Deck screw head','metal',x,y,g.top,Math.min(2.3,b.breadth*.05),.65);
     disk('Hex socket','socket',x,y,g.top+.65,Math.min(1,b.breadth*.024),.04);
   }
-  for(const m of g.members){
+  for(const [memberIndex,m] of g.members.entries()){
     const {root,tip,length}=m, ux=(tip[0]-root[0])/(length||1),uy=(tip[1]-root[1])/(length||1);
     const grip=m.grip;
     const inner=[root[0]-grip*ux,root[1]-grip*uy];
+    const beam=b.stress&&b.response.beams?.[memberIndex];
+    const name=b.family==='tube'?'Hollow boom':b.family==='fork'?'Fork spar':b.family==='lattice'?'Moulded side rail':'Plate arm';
+    const mat=b.family==='lattice'?(tip[0]>0?'frontRail':'backRail'):'frame';
+    function spanMesh(a,d){
+      if(b.family==='tube')tubular(name,mat,a,d,b.outer/2,Math.max(.03,b.outer/2-b.wall),b.outer/2);
+      else bar(name,mat,a,d,b.arm,0,b.armHeight);
+      return meshes[meshes.length-1];
+    }
+    if(beam){
+      spanMesh(inner,root);
+      const stations=[0,beam.escStation,length].filter((x,i,a)=>i===0||x>a[i-1]+1e-9);
+      const point=x=>[root[0]+x*ux,root[1]+x*uy];
+      for(let j=1;j<stations.length;j++){
+        const mesh=spanMesh(point(stations[j-1]),point(stations[j]));
+        mesh.field=mesh.vertices.map(([x,y,z])=>{
+          const station=Math.max(0,Math.min(length,(x-root[0])*ux+(y-root[1])*uy));
+          return [bendingMoment(beam,station)*g.height/(2*b.response.inertia),2*z/g.height-1];
+        });
+      }
+    }else spanMesh(inner,tip);
     if(b.family==='tube'){
-      tubular('Hollow boom','frame',inner,tip,b.outer/2,Math.max(.03,b.outer/2-b.wall),b.outer/2);
       tubular('Root collar','joint',inner,root,b.outer*.62,b.outer*.5,b.outer/2);
       const end=[tip[0]-grip*ux,tip[1]-grip*uy];
       tubular('Motor saddle','joint',end,tip,b.outer*.60,b.outer*.50,b.outer/2);
     }else{
-      const mat=b.family==='lattice'?(tip[0]>0?'frontRail':'backRail'):'frame';
-      bar(b.family==='fork'?'Fork spar':b.family==='lattice'?'Moulded side rail':'Plate arm',mat,inner,tip,b.arm,0,b.armHeight);
       bar('Root retainer','joint',inner,root,b.arm*1.24,b.armHeight,2);
       disk('Retainer fastener','metal',(inner[0]+root[0])/2,(inner[1]+root[1])/2,b.armHeight+2,Math.min(2.5,b.arm*.24),1);
     }

@@ -46,17 +46,31 @@ function aircraftPreview(canvas,onOrbit){
       ctx.fillStyle=shadow;ctx.fillRect(-r,-r,r*2,r*2);ctx.restore();
     }
     ctx.drawImage(raster.render(pw,ph,{matrix,eye}),0,0,w,h);
-    if(build.study&&!build.response.error){
-      const {member,L,force,inertia}=build.response,z=assembly.geometry.height/2;
-      for(const m of assembly.geometry.members.filter(v=>v.index===member.index)){
+    if(build.study&&!build.stress&&!build.response.error){
+      const {member,L,EI}=build.response,z=assembly.geometry.height/2;
+      for(const m of build.response.beams.filter(v=>v.index===member.index)){
         const curve=Array.from({length:25},(_,j)=>{
-          const t=j/24,x=t*m.length,d=force*x*x*(3*m.length-x)/(6*build.modulus*1000*inertia);
+          const t=j/24,x=t*m.length,d=beamDisplacement(m,x,EI);
           return project([m.root[0]+(m.tip[0]-m.root[0])*t,m.root[1]+(m.tip[1]-m.root[1])*t,z+build.amplification*d]);
         });
         path(curve,'#be581c',2.8);const [x,y]=curve[0];ctx.fillStyle='#6a391f';ctx.fillRect(x-3,y-3,6,6);
       }
       const a=project([...member.tip,z]),e=project([...member.tip,z+L*.24]);
       path([a,e],'#147e75',3);if(Math.abs(e[1]-a[1])>4)path([[e[0]-4,e[1]+5],e,[e[0]+4,e[1]+5]],'#147e75',2);
+    }
+    if(build.stress&&!build.response.error){
+      const beam=build.response.member,t=build.probe,z=assembly.geometry.height;
+      for(const [x,y] of assembly.geometry.axes){
+        const a=project([x,y,z+2]),e=project([x,y,z+2+build.span*.063]);
+        if(a[1]-e[1]>5){
+          path([a,e],'#116d7a',2);path([[e[0]-3.5,e[1]+5],e,[e[0]+3.5,e[1]+5]],'#116d7a',2);
+        }else{
+          ctx.beginPath();ctx.arc(...a,4,0,2*Math.PI);ctx.strokeStyle='#116d7a';ctx.stroke();
+          ctx.fillStyle='#116d7a';ctx.fillRect(a[0]-1,a[1]-1,2,2);
+        }
+      }
+      const [px,py]=project([beam.root[0]+(beam.tip[0]-beam.root[0])*t,beam.root[1]+(beam.tip[1]-beam.root[1])*t,z]);
+      ctx.beginPath();ctx.arc(px,py,4,0,Math.PI*2);ctx.fillStyle='#203540';ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
     }
     if(build.focus&&assembly.pins[build.focus]){
       const [x,y]=project(assembly.pins[build.focus]);ctx.font='600 12px system-ui';

@@ -29,6 +29,7 @@
   const layouts=['X','Plus','Squashed X','Stretched X','Deadcat'];
   const materials=['Carbon composite','Aluminium','Nylon'];
   const fields=$('studio-fields'), camera=$('studio-camera'),viewer=aircraftPreview($('aircraft'),()=>camera.value='Orbit');
+  let stressMode=true,lockedLimit=null,probe=.25;
   let tab='airframe',category='Battery',exploded=false;
   const current=()=>inputs._physical||{};
   const partFor=c=>catalogParts.find(p=>p.category===c && p.name===inputs._parts?.[c]);
@@ -62,7 +63,8 @@
     const family=Object.hasOwn(frameTypes,g.family)?g.family:isX500?'tube':'plate';
     const material=g.material??materials[0];
     const catalogDeck=isX500 && family==='tube';
-    const data={family,buildType:g.buildType,guardGap:g.guardGap??3.05,guardHeight:g.guardHeight??15,railGap:g.railGap??17,thrust:values.thrust,study:tab==='mechanics',
+    const data={family,buildType:g.buildType,guardGap:g.guardGap??3.05,guardHeight:g.guardHeight??15,railGap:g.railGap??17,rotatingWeight:(inputs.motorG+inputs.propG)*.00980665,escWeight:inputs.escG*.00980665,
+      stress:tab==='mechanics'&&stressMode,thrust:values.thrust,study:tab==='mechanics',
       armHeight:family==='lattice'?(g.railHeight??13):family==='fork'?(g.sparHeight??6):(g.armHeight??g.thickness??(spec?.[0]===321?6:5)),
       outer:g.outer??16,wall:g.wall??1.5,spread:g.spread??Math.min(40,span*.09),
       modulus:g.modulus??({'Carbon composite':55,Aluminium:69,Nylon:2}[material]??55),
@@ -73,6 +75,7 @@
       gear:g.gear??Math.round(span*.10),parts,exploded,focus:tab==='components'?category:''};
     data.response=frameResponse(data,frameGeometry(data));
     const r=data.response;
+    data.limit=lockedLimit??(r.stress||1);data.probe=probe;
     data.amplification=r.error||!r.delta?1:Math.min(g.bendScale??25,.22*r.L/r.delta);
     return data;
   }
@@ -81,6 +84,8 @@
     $('aircraft-title').textContent=tab==='mechanics'?frameTypes[b.family].name:name+' · '+b.layout;
     $('studio-scale').textContent=number(b.span,1)+' mm span  ·  '+number(b.diam,1)+' mm prop';
     $('studio-explode').hidden=b.study;
+    $('studio-kind').textContent=b.stress?'Steady hover · stress field':b.study?'Steady hover · deflection':'Assembly view';
+    $('stress-legend').hidden=!b.stress||!!b.response.error;
     if(b.study)mechanicalReadings(b);
     const mount=$('component-mount');
     if(mount){
@@ -149,15 +154,32 @@
   }
   function mechanics(){
     const b=scene(),type=frameTypes[b.family];
-    framePicker(b);
+    const modes=element('div',null,'study-modes');
+    for(const [key,title] of [[true,'Hover stress'],[false,'Deflection']]){
+      const btn=element('button',title);btn.setAttribute('aria-pressed',String(key===stressMode));
+      btn.onclick=()=>{stressMode=key;render();};modes.append(btn);
+    }
+    fields.append(modes);
     const path=element('div',null,'load-path');
     for(const item of type.path.split(' → '))path.append(element('span',item));
     fields.append(path);
     const outputs=element('div',null,'frame-readings');outputs.id='frame-readings';outputs.setAttribute('role','status');fields.append(outputs);
-    sectionControls(b);
+    if(stressMode){
+      const sample=element('div',null,'stress-probe'),label=element('label','Section probe · most stressed arm');
+      const slider=element('input');slider.type='range';slider.min=0;slider.max=100;slider.value=probe*100;
+      slider.oninput=()=>{probe=slider.valueAsNumber/100;draw();};
+      label.append(slider);sample.append(label);
+      const ends=element('div',null,'probe-ends');ends.append(element('span','Clamp'),element('span','Motor'));sample.append(ends);
+      const reading=element('output');reading.id='probe-reading';sample.append(reading);fields.append(sample);
+      const controls=element('div',null,'studio-controls'),lock=element('button',lockedLimit===null?'Lock colour scale':'Unlock colour scale');
+      lock.id='lock-stress';lock.setAttribute('aria-pressed',String(lockedLimit!==null));
+      lock.title='Keep the same MPa range while changing the design';
+      lock.onclick=()=>{lockedLimit=lockedLimit===null?scene().limit:null;render();};controls.append(lock);fields.append(controls);
+    }
+    framePicker(b);sectionControls(b);
     const control=section('Material stiffness');
     numeric(control,'Effective bending modulus (GPa)',b.modulus,.01,600,v=>setGeometry('modulus',v));
-    select(control,'Display bending at',[1,10,25,100].map(v=>[v,v+'×']),current().bendScale??25,v=>{setGeometry('bendScale',Number(v));draw();});
+    if(!stressMode)select(control,'Display bending at',[1,10,25,100].map(v=>[v,v+'×']),current().bendScale??25,v=>{setGeometry('bendScale',Number(v));draw();});
     const details=element('details',null,'mechanics-notes');
     details.append(element('summary','Frame parts, equations & sources'));
     const n=b.count,fork=b.family==='fork';
@@ -168,12 +190,17 @@
     if(b.buildType==='cine')details.append(element('p','Each motor carries a prop guard on three struts. The guard is excluded from the arm stiffness estimate.'));
     if(b.buildType==='utility')details.append(element('p','Two skids and four landing struts support the aircraft on the ground. The hover calculation leaves them unloaded.'));
     if(['camera','freestyle','cine'].includes(b.buildType))details.append(element('p','Two cheek plates support the camera at the nose.'));
-    details.append(element('p','Level hover supplies equal motor thrust. Each root is fixed to an ideal rigid hub. This calculation applies gross thrust at the motor and omits arm weight, local equipment weight, hub flex, joint slip and torsion.'));
-    if(b.family==='lattice')details.append(element('p','Each side rail carries half the motor force. The diagonal ribs are idealised as load distributors. Use an effective modulus for the moulded material.'));
-    if(fork)details.append(element('p','The centred yoke shares thrust equally between symmetric spars. Each spar bends out of plane with a moment-free tip.'));
-    details.append(element('p','F is the force on one member, L runs from the outer clamp edge to the motor axis, and h is the section depth. E is an editable assumed bending modulus. For composites, use a measured value for the layup and fibre direction.'));
-    details.append(element('p',type.section+' · M = F L · σ = M h / (2 I) · δ = F L³ / (3 E I). The orange curve follows y(x) = F x² (3L − x) / (6 E I).'));
+    details.append(element('p','Level hover supplies equal motor thrust. Each root is fixed to an ideal rigid hub. The motor and propeller weights act downward at the tip. The ESC weight acts at its pictured saddle. The remaining worksheet weight, including frame mass, is lumped at the hub. Equal thrust assumes the centre of gravity lies on the thrust resultant. Moving a component offset does not trim the aircraft.'));
+    if(b.family==='lattice')details.append(element('p','Each side rail carries half of each applied load. The diagonal ribs are idealised as load distributors. Use an effective modulus for the moulded material.'));
+    if(fork)details.append(element('p','The centred yoke and saddle share their loads equally between symmetric spars. Each spar bends out of plane with a moment-free tip.'));
+    details.append(element('p','Cut an arm at distance x from the clamp. Each outboard force bends the cut by its signed force times its remaining lever arm. At the tip that lever arm vanishes. An upward resultant compresses the top face and stretches the bottom. The neutral plane carries zero longitudinal bending stress.'));
+    details.append(element('p',type.section+' (mm⁴). M(x) = Σ Fᵢ max(aᵢ − x, 0) in N·mm. Signed fibre stress σ = −M z / I in MPa, with z above the neutral plane. Integrating EI v″ = M gives deflection relative to the hub. Increasing E reduces deflection. For this fixed load and geometry, nominal bending stress stays the same.'));
     details.append(element('p','The frame geometry is a Rotorlab concept. The manufacturer reference illustrates the construction method. The bend overlay is capped at 22% of free length for visibility. The displayed millimetres always give the calculated displacement.'));
+    details.append(element('p','Grey parts supply geometry only. Local bolt bearing, clamp slip, plate flex, torsion, shear stress and laminate failure require additional joint and material data. For short beams, a Timoshenko model also needs shear stiffness. For hub or joint peaks, use shell or solid elements with realistic contact and repeat on a refined mesh. For composite ply stresses, specify the layup and directional properties.'));
+    reference(details,'Beam stress · MIT','https://ocw.mit.edu/courses/3-11-mechanics-of-materials-fall-1999/resources/mit3_11f99_bstress/');
+    reference(details,'Beam theory selection · COMSOL','https://doc.comsol.com/6.4/doc/com.comsol.help.sme/sme_ug_beam.12.02.html');
+    reference(details,'Finite element solver · CalculiX','https://www.calculix.de/');
+    details.append(element('p','Reference check for the default 20 × 5 mm plate arm. An independent CalculiX solid model used the same clamp and two loads, E = 55 GPa and assumed Poisson ratio 0.30. Refining from 128 to 1,024 quadratic bricks gave 0.490 and 0.491 mm tip travel. The beam gives 0.495 mm. Both recovered 2.57 N vertical reaction and 2.13 MPa mean absolute axial stress over a section band 25–31.25% along the span. This checks the nominal arm field. Joint and laminate behaviour require separate measurements.'));
     reference(details,type.ref,type.link);
     reference(details,'Beam equations · Purdue University','https://www.purdue.edu/freeform/me323/wp-content/uploads/sites/2/2021/03/HW7_Spring-5.pdf#page=6');
     fields.append(details);
@@ -181,13 +208,24 @@
   function mechanicalReadings(b){
     const root=$('frame-readings');if(!root)return;
     root.replaceChildren();const r=b.response;
+    if($('lock-stress'))$('lock-stress').disabled=!!r.error;
+    if($('probe-reading')){const slider=fields.querySelector('.stress-probe input');slider.disabled=!!r.error;$('probe-reading').textContent='';}
     if(r.error){root.append(element('p',r.error,'mechanics-alert'));$('studio-scale').textContent='Check frame geometry';return;}
     $('studio-scale').textContent='Bend ×'+Number(b.amplification.toPrecision(3))+' · teal = thrust';
-    const label=b.family==='lattice'?'Load per rail':b.family==='fork'?'Load per spar':'Load per arm';
-    for(const [name,val,unit] of [[label,r.force,'N'],['Motor deflection',r.delta,'mm'],['Root moment per member',r.moment/1000,'N·m'],['Root bending stress',r.stress,'MPa']]){
+    if(b.stress){
+      const fmt=v=>Number(v.toPrecision(3));
+      const legend=$('stress-legend');legend.querySelector('.stress-ramp').style.background='linear-gradient(to right,'+stressStops.join(',')+')';
+      const ticks=legend.querySelector('.stress-ticks');ticks.replaceChildren();
+      for(const f of [0,.25,.5,.75,1])ticks.append(element('span',String(fmt(b.limit*f))+(f===1&&r.stress>b.limit?' +':'')));
+      $('studio-scale').textContent=(lockedLimit===null?'Auto scale':'Locked scale')+' · grey = unanalysed';
+      const x=b.probe*r.L,sigma=bendingMoment(r.member,x)*frameGeometry(b).height/(2*r.inertia);
+      $('probe-reading').textContent=fmt(x)+' mm from clamp · '+fmt(sigma)+' MPa at outer fibre';
+    }
+    const label=b.family==='lattice'?'Net lift per rail':b.family==='fork'?'Net lift per spar':'Net lift per arm';
+    for(const [name,val,unit] of [[label,r.force,'N'],['Peak tip deflection',r.delta,'mm'],['Root moment per member',r.moment/1000,'N·m'],['Peak bending stress',r.stress,'MPa']]){
       const box=element('div');box.append(element('small',name),element('strong',Number(val.toPrecision(3))+' '+unit));root.append(box);
     }
-    root.append(element('p','Longest free member '+number(r.L,1)+' mm · section I '+number(r.inertia,1)+' mm⁴.','study-length'));
+    root.append(element('p','Rotor thrust '+number(b.thrust,2)+' N ↑ · peak at arm '+(r.member.index+1)+' clamp · free length '+number(r.L,1)+' mm · I '+number(r.inertia,1)+' mm⁴.','study-length'));
     if(r.slender<10||r.ratio>.1)root.append(element('p','Approximation limit. This member is short relative to its depth or bends by more than 10% of its length.','mechanics-alert'));
   }
   function airframe(){
@@ -326,5 +364,6 @@
   $('zoom-in').onclick=()=>viewer.magnify(1.2);$('zoom-out').onclick=()=>viewer.magnify(1/1.2);
   $('fit-camera').onclick=()=>viewer.fit();
   document.addEventListener('rotorlab:view',e=>{if(e.detail.view==='physical'){viewer.fit();render();}});
-  if(location.hash==='#studio')showView('physical');
+  if(location.hash==='#stress')tab='mechanics';
+  if(['#stress','#studio'].includes(location.hash))showView('physical');
 })();

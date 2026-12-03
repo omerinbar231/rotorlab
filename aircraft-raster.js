@@ -1,14 +1,18 @@
 'use strict';
 // Both rasterizers consume the same triangles and orthographic camera. Depth is
 // resolved per pixel, including when hardware acceleration is unavailable.
+// Sequential viridis anchors. Both backends apply the transfer function after
+// interpolating section moment and fibre height, so the neutral plane stays at zero.
+const stressStops=['#440154','#3b528b','#21918c','#5ec962','#fde725'];
+const stressRGB=stressStops.map(hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)));
 function aircraftTriangles(assembly,focus){
   const raw=[],bounds={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};
   const palette=Object.fromEntries(Object.entries(aircraftFinishes).map(([k,v])=>[k,[1,3,5].map(i=>parseInt(v.slice(i,i+2),16)/255)]));
   for(const mesh of assembly.meshes){
-    const rgb=palette[mesh.material]||palette.frame;
+    const rgb=assembly.stress?[.57,.62,.64]:palette[mesh.material]||palette.frame;
     const selected=mesh.role===focus;
     const colour=selected?rgb.map((c,i)=>c*.76+[.12,.69,.6][i]*.24):rgb;
-    const finish=mesh.material==='frame'?1:mesh.material==='strap'?2:['metal','bell','copper','glass','lens','pad'].includes(mesh.material)?3:0;
+    const finish=assembly.stress?(mesh.field?-1:0):mesh.material==='frame'?1:mesh.material==='strap'?2:['metal','bell','copper','glass','lens','pad'].includes(mesh.material)?3:0;
     for(const v of mesh.vertices)for(let k=0;k<3;k++){bounds.min[k]=Math.min(bounds.min[k],v[k]);bounds.max[k]=Math.max(bounds.max[k],v[k]);}
     const smooth=mesh.name==='Twisted propeller blade';
     const normals=smooth?mesh.vertices.map(()=>[0,0,0]):null;
@@ -29,7 +33,11 @@ function aircraftTriangles(assembly,focus){
         const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
         const len=Math.hypot(...n);if(len<1e-8)continue;
         const normal=n.map(component=>component/len);
-        for(const index of [polygon[0],polygon[i],polygon[i+1]])raw.push(...mesh.vertices[index],...(smooth?normals[index]:normal),...colour,finish);
+        for(const index of [polygon[0],polygon[i],polygon[i+1]]){
+          const field=mesh.field?.[index];
+          const tint=field?[field[0]/assembly.limit,field[1],0]:colour;
+          raw.push(...mesh.vertices[index],...(smooth?normals[index]:normal),...tint,finish);
+        }
       }
     }
   }
@@ -79,6 +87,11 @@ function aircraftRaster(onContextChange=()=>{}){
       uniform sampler2D shadowMap;uniform vec3 eye,light;uniform float texel,ground;
       varying vec3 point,norm;varying vec4 paint,shadow;
       void main(){
+        if(paint.a<-.5){
+          float u=clamp(abs(paint.r*paint.g),0.,1.)*4.;
+          vec3 c=${stressRGB.map(rgb=>'vec3('+rgb.map(v=>(v/255).toFixed(7)).join(',')+')').reduce((acc,c,i)=>'mix('+acc+','+c+',clamp(u-'+(i-1)+'.0,0.,1.))')};
+          gl_FragColor=vec4(c,1.);return;
+        }
         vec3 n=normalize(norm);if(dot(n,eye)<0.)n=-n;
         vec3 uv=shadow.xyz*.5+.5;float shade=0.;
         if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.){
@@ -174,7 +187,14 @@ function softwareDepth(canvas,vertices,cam){
       const u=((px+.5-x)*ey-(py+.5-y)*ex)/area,v=(dx*(py+.5-y)-dy*(px+.5-x))/area;
       if(u<0||v<0||u+v>1)continue;
       const index=py*w+px,d=z+u*(bz-z)+v*(cz-z);if(d>=depth[index])continue;
-      depth[index]=d;const p=index*4;out[p]=r;out[p+1]=g;out[p+2]=b;out[p+3]=255;
+      depth[index]=d;const p=index*4;
+      if(vertices[i+9]<0){
+        const moment=(1-u-v)*vertices[i+6]+u*vertices[i+16]+v*vertices[i+26];
+        const height=(1-u-v)*vertices[i+7]+u*vertices[i+17]+v*vertices[i+27];
+        const t=Math.min(1,Math.abs(moment*height))*4,k=Math.min(3,Math.floor(t)),f=t-k;
+        for(let j=0;j<3;j++)out[p+j]=stressRGB[k][j]*(1-f)+stressRGB[k+1][j]*f;
+      }else{out[p]=r;out[p+1]=g;out[p+2]=b;}
+      out[p+3]=255;
     }
   }
   ctx.putImageData(im,0,0);

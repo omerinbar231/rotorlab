@@ -38,9 +38,9 @@
   </section>
   <section id="view-physical" class="dashboard-view" hidden aria-label="3D Studio">
     <div class="studio-stage">
-      <div class="studio-banner"><div><small>Assembly view</small><h1 id="aircraft-title">Quadcopter</h1></div><div class="studio-view-tools"><button id="studio-explode" aria-pressed="false" title="Separate onboard components vertically">Explode</button><select id="studio-camera" aria-label="Camera angle"><option>Orbit</option><option>Top</option><option>Front</option></select></div></div>
+      <div class="studio-banner"><div><small id="studio-kind">Assembly view</small><h1 id="aircraft-title">Quadcopter</h1></div><div class="studio-view-tools"><button id="studio-explode" aria-pressed="false" title="Separate onboard components vertically">Explode</button><select id="studio-camera" aria-label="Camera angle"><option>Orbit</option><option>Top</option><option>Front</option></select></div></div>
       <canvas tabindex="0" id="aircraft" aria-label="3D drone assembly. Drag or use arrow keys to orbit. Shift-drag to pan. Scroll or pinch to zoom."></canvas>
-      <div class="stage-bottom"><div><strong id="studio-scale"></strong><small title="Shift-drag to pan. Double-click to fit the assembly.">Drag to orbit · scroll or pinch to zoom</small></div><div class="camera-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-camera">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button></div></div>
+      <div class="stage-bottom"><div><div id="stress-legend" hidden><b>Bending stress |σ| · MPa</b><div class="stress-ramp"></div><div class="stress-ticks"></div></div><strong id="studio-scale"></strong><small title="Shift-drag to pan. Double-click to fit the assembly.">Drag to orbit · scroll or pinch to zoom</small></div><div class="camera-tools"><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-camera">Fit</button><button id="zoom-in" aria-label="Zoom in">+</button></div></div>
     </div>
     <section class="studio-book" aria-label="Physical workbook">
       <div class="explainer-heading"><h2>Physical workbook</h2><a href="explainers/">Explainers</a></div>
